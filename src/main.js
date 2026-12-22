@@ -1089,7 +1089,10 @@ function renderTracks(tracks) {
     const card = document.createElement('div');
     card.className = 'song-card double-bezel-shell';
     card.id = `card-${track.id}`;
+    card.dataset.trackId = track.id;
+    card.dataset.index = index;
     card.style.animationDelay = `${index * 60}ms`;
+    card.draggable = true;
     
     const isCurrent = currentPlayingTrack && currentPlayingTrack.id === track.id;
     if (isCurrent && isPlaying) {
@@ -1159,6 +1162,9 @@ function renderTracks(tracks) {
     // Rendre l'espace commentaire
     const commentWrapper = card.querySelector(`.comment-container`);
     renderCommentField(track, commentWrapper);
+
+    // Drag and drop for reordering
+    setupTrackDragAndDrop(card, index);
 
     tracksGrid.appendChild(card);
   });
@@ -1867,6 +1873,78 @@ function updateTrackPositions(playlist) {
   playlist.tracks.forEach((track, index) => {
     track.position = index;
   });
+}
+
+// Track being dragged
+let draggedTrackIndex = null;
+let draggedTrackId = null;
+
+// Setup drag and drop for a track card
+function setupTrackDragAndDrop(card, index) {
+  const trackId = card.dataset.trackId;
+  
+  card.addEventListener('dragstart', (e) => {
+    draggedTrackIndex = index;
+    draggedTrackId = trackId;
+    e.dataTransfer.setData('text/plain', trackId);
+    e.dataTransfer.effectAllowed = 'move';
+    card.classList.add('dragging');
+    e.target.style.opacity = '0.5';
+  });
+
+  card.addEventListener('dragend', (e) => {
+    card.classList.remove('dragging');
+    e.target.style.opacity = '';
+    draggedTrackIndex = null;
+    draggedTrackId = null;
+  });
+
+  card.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    card.classList.add('drag-over');
+  });
+
+  card.addEventListener('dragleave', (e) => {
+    card.classList.remove('drag-over');
+  });
+
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    card.classList.remove('drag-over');
+    
+    if (!draggedTrackId || draggedTrackId === trackId) return;
+    
+    const toIndex = index;
+    const toTrackId = trackId;
+    
+    // Reorder tracks in the playlist
+    reorderTracksByDrag(draggedTrackIndex, toIndex);
+  });
+}
+
+// Reorder tracks after drag and drop
+function reorderTracksByDrag(fromIndex, toIndex) {
+  if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
+  
+  const playlist = playlists[activePlaylistSlug];
+  const tracks = [...playlist.tracks];
+  
+  // Remove from old position
+  const [track] = tracks.splice(fromIndex, 1);
+  
+  // Insert at new position
+  tracks.splice(toIndex, 0, track);
+  
+  // Update the playlist
+  playlist.tracks = tracks;
+  
+  // Update positions
+  updateTrackPositions(playlist);
+  
+  // Re-render and save
+  renderTracks(playlist.tracks);
+  savePlaylistsData();
 }
 
 // --- TOGGLE DE VUE (CARTES / LISTE) ---

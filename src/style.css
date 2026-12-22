@@ -914,6 +914,36 @@ button {
   border-color: rgba(239, 68, 68, 0.4);
 }
 
+/* Drag and Drop Styles */
+.song-card {
+  cursor: grab;
+}
+
+.song-card:active {
+  cursor: grabbing;
+}
+
+.song-card.dragging {
+  opacity: 0.5;
+  transform: scale(1.02);
+  z-index: 1000;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s var(--ease), opacity 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.song-card.drag-over {
+  border-top: 2px solid var(--ink);
+  background: var(--fill-1);
+}
+
+.song-card.dragging * {
+  pointer-events: none;
+}
+
+[data-theme="dark"] .song-card.drag-over {
+  border-top-color: var(--paper);
+}
+
 /* --------------------------------------------------------------------------
    8. GRILLE DES MORCEAUX
    -------------------------------------------------------------------------- */
