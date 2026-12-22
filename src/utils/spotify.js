@@ -204,6 +204,48 @@ async function fetchAlbumLabels(albumIds, token) {
   return labels;
 }
 
+/**
+ * Fetch audio features (key, mode, tempo, energy) for a batch of tracks
+ * @param {string[]} trackIds - Array of Spotify track IDs
+ * @param {string} token - Spotify access token
+ * @returns {Promise<Map<string, Object>>} Map of trackId -> {key, mode, tempo, energy}
+ */
+async function fetchAudioFeatures(trackIds, token) {
+  const featuresMap = new Map();
+  const uniqueIds = [...new Set(trackIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return featuresMap;
+
+  // Spotify API allows max 100 IDs per request
+  const concurrency = 100;
+  for (let i = 0; i < uniqueIds.length; i += concurrency) {
+    const chunk = uniqueIds.slice(i, i + concurrency);
+    const idsParam = chunk.join(',');
+    
+    const headers = { Authorization: `Bearer ${token}` };
+    const res = await fetch(`https://api.spotify.com/v1/audio-features?ids=${idsParam}`, { headers });
+    
+    if (res.ok) {
+      const data = await res.json();
+      const features = data.audio_features || [];
+      features.forEach((f) => {
+        if (f && f.id) {
+          featuresMap.set(f.id, {
+            key: f.key,
+            mode: f.mode,
+            tempo: f.tempo ? Math.round(f.tempo * 100) / 100 : null,
+            energy: f.energy
+          });
+        }
+      });
+    } else {
+      const errorBody = await res.text();
+      console.warn(`Failed to fetch audio features for tracks ${idsParam}: ${res.status} - ${errorBody}`);
+    }
+  }
+
+  return featuresMap;
+}
+
 // Extraire l'ID de la playlist à partir d'une URL
 export function extractPlaylistId(urlOrId) {
   if (!urlOrId) return '';
@@ -291,6 +333,21 @@ export async function fetchSpotifyPlaylist(playlistId, token) {
       };
     });
 
+  // Fetch audio features (key, mode, tempo, energy) for all tracks
+  const trackIds = formattedTracks.map(t => t.id).filter(Boolean);
+  const featuresMap = await fetchAudioFeatures(trackIds, token);
+  
+  // Add audio features to tracks
+  formattedTracks.forEach((track) => {
+    const features = featuresMap.get(track.id);
+    if (features) {
+      track.key = features.key;
+      track.mode = features.mode;
+      track.bpm = features.tempo;
+      track.energy = features.energy;
+    }
+  });
+
   const labelMap = await fetchAlbumLabels(formattedTracks.map((track) => track.albumId), token);
   formattedTracks.forEach((track) => {
     if (track.albumId && labelMap.has(track.albumId)) {
@@ -310,6 +367,47 @@ export async function fetchSpotifyPlaylist(playlistId, token) {
     spotifyUrl: playlistInfo.external_urls?.spotify || `https://open.spotify.com/playlist/${playlistId}`,
     tracks: formattedTracks
   };
+}
+
+/**
+ * Enrich existing tracks with audio features (key, mode, tempo, energy)
+ * @param {Array} tracks - Array of track objects
+ * @param {string} token - Spotify access token
+ * @returns {Promise<boolean>} True if any track was updated
+ */
+export async function enrichTracksWithAudioFeatures(tracks, token) {
+  if (!token || !Array.isArray(tracks) || tracks.length === 0) return false;
+
+  const trackIds = tracks.map(t => t.id).filter(Boolean);
+  if (trackIds.length === 0) return false;
+
+  const featuresMap = await fetchAudioFeatures(trackIds, token);
+  let updated = false;
+
+  for (const track of tracks) {
+    const features = featuresMap.get(track.id);
+    if (features) {
+      // Only update if not already present
+      if (track.key === undefined || track.key === null) {
+        track.key = features.key;
+        updated = true;
+      }
+      if (track.mode === undefined || track.mode === null) {
+        track.mode = features.mode;
+        updated = true;
+      }
+      if (track.bpm === undefined || track.bpm === null) {
+        track.bpm = features.tempo;
+        updated = true;
+      }
+      if (track.energy === undefined || track.energy === null) {
+        track.energy = features.energy;
+        updated = true;
+      }
+    }
+  }
+
+  return updated;
 }
 
 /** Complète année et label pour des morceaux déjà stockés (sans ré-import complet). */

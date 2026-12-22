@@ -6,8 +6,18 @@ import {
   getValidAccessToken,
   extractPlaylistId,
   fetchSpotifyPlaylist,
-  enrichTracksMetadata
+  enrichTracksMetadata,
+  enrichTracksWithAudioFeatures
 } from './utils/spotify.js';
+
+import { getCamelot, sortByCamelot, sortByBPM, sortByEnergy, sortByHarmonicMix } from './utils/camelot.js';
+import { 
+  camelot as sortByCamelotSorter,
+  bpm as sortByBPMSorter,
+  energy as sortByEnergySorter,
+  position as sortByPositionSorter,
+  harmonicMix as sortByHarmonicMixSorter
+} from './utils/sorters.js';
 
 import defaultConfig from './data/config.json';
 import defaultPlaylistsData from './data/playlists-data.json';
@@ -392,6 +402,9 @@ async function setupApp() {
   setupDescriptionEditor();
   setupReorderModal();
   setupViewModeToggle();
+  
+  // Configuration des boutons de tri
+  setupSortToolbar();
 
   // Charger la playlist active
   if (activePlaylistSlug) {
@@ -634,6 +647,13 @@ async function handleImport() {
 
     const playlistData = await fetchSpotifyPlaylist(playlistId, token);
 
+    // Add Camelot code to each track
+    playlistData.tracks.forEach(track => {
+      if (track.key !== undefined && track.mode !== undefined) {
+        track.camelot = getCamelot(track.key, track.mode);
+      }
+    });
+
     // Générer un slug unique
     let slug = slugify(playlistData.name);
 
@@ -731,6 +751,13 @@ async function handleReimport() {
 
     const playlistData = await fetchSpotifyPlaylist(playlistId, activeToken);
     const slug = activePlaylistSlug;
+
+    // Add Camelot code to each track
+    playlistData.tracks.forEach(track => {
+      if (track.key !== undefined && track.mode !== undefined) {
+        track.camelot = getCamelot(track.key, track.mode);
+      }
+    });
 
     // Fusionner les commentaires existants (association par ID et fallback par Titre-Artiste)
     const commentMap = new Map();
@@ -1096,6 +1123,7 @@ function renderTracks(tracks) {
           </div>
           <p class="song-artist">${getArtistHTML(track)}</p>
           ${getTrackAlbumRowHTML(track)}
+          ${getTrackMetadataHTML(track)}
         </div>
         <div class="comment-container" id="comment-container-${track.id}">
           <!-- Injecté dynamiquement -->
@@ -1686,6 +1714,159 @@ function getTrackAlbumRowHTML(track) {
     ? `<span class="song-album" title="${album}">${album}</span>`
     : '';
   return `<p class="song-album-row">${albumHtml}${labelHtml}</p>`;
+}
+
+/**
+ * Generate HTML for track metadata badges (Camelot, BPM, Energy)
+ * @param {Object} track - Track object
+ * @returns {string} HTML for metadata badges
+ */
+function getTrackMetadataHTML(track) {
+  const camelot = track.camelot || null;
+  const bpm = track.bpm || null;
+  const energy = track.energy || null;
+  
+  const badges = [];
+  
+  // Camelot badge
+  if (camelot) {
+    const camelotNumber = camelot.slice(0, -1);
+    const camelotLetter = camelot.slice(-1);
+    const isMinor = camelotLetter === 'A';
+    const title = `Clé Camelot: ${camelot} (${isMinor ? 'mineur' : 'majeur'})`;
+    badges.push(`<span class="metadata-badge camelot-badge" title="${title}">${camelot}</span>`);
+  }
+  
+  // BPM badge
+  if (bpm) {
+    const bpmRounded = Math.round(bpm);
+    badges.push(`<span class="metadata-badge bpm-badge" title="BPM: ${bpmRounded}">${bpmRounded}</span>`);
+  }
+  
+  // Energy badge (show as percentage)
+  if (energy !== null && energy !== undefined) {
+    const energyPercent = Math.round(energy * 100);
+    const energyTitle = `Énergie: ${energyPercent}%`;
+    badges.push(`<span class="metadata-badge energy-badge" title="${energyTitle}">${energyPercent}%</span>`);
+  }
+  
+  if (badges.length === 0) return '';
+  
+  return `<div class="track-metadata-badges">${badges.join('')}</div>`;
+}
+
+// Sort toolbar state
+let currentSort = 'position';
+let sortAscending = true;
+
+// --- SORT TOOLBAR ---
+function setupSortToolbar() {
+  const sortToolbar = document.getElementById('sort-toolbar');
+  const sortByCamelotBtn = document.getElementById('sort-by-camelot');
+  const sortByBPMBtn = document.getElementById('sort-by-bpm');
+  const sortByEnergyBtn = document.getElementById('sort-by-energy');
+  const sortByPositionBtn = document.getElementById('sort-by-position');
+  const sortDirectionBtn = document.getElementById('sort-direction');
+  const sortDirectionLabel = document.getElementById('sort-direction-label');
+
+  if (!sortToolbar) return;
+
+  // Set initial active button
+  function updateActiveSortButton() {
+    const buttons = [sortByCamelotBtn, sortByBPMBtn, sortByEnergyBtn, sortByPositionBtn];
+    buttons.forEach(btn => {
+      if (btn) {
+        const isActive = btn.dataset.sort === currentSort;
+        btn.classList.toggle('active', isActive);
+      }
+    });
+    if (sortDirectionLabel) {
+      sortDirectionLabel.textContent = sortAscending ? '↑↓' : '↓↑';
+    }
+  }
+
+  // Apply sort to current playlist
+  function applySort() {
+    if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
+    
+    const playlist = playlists[activePlaylistSlug];
+    let sortedTracks = [...playlist.tracks];
+    
+    switch (currentSort) {
+      case 'camelot':
+        sortedTracks = sortByCamelotSorter(sortedTracks, sortAscending);
+        break;
+      case 'bpm':
+        sortedTracks = sortByBPMSorter(sortedTracks, sortAscending);
+        break;
+      case 'energy':
+        sortedTracks = sortByEnergySorter(sortedTracks, sortAscending);
+        break;
+      case 'position':
+      default:
+        sortedTracks = sortByPositionSorter(sortedTracks, sortAscending);
+        break;
+    }
+    
+    // Update the playlist tracks
+    playlist.tracks = sortedTracks;
+    
+    // Re-render and save
+    renderTracks(sortedTracks);
+    updateTrackPositions(playlist);
+    savePlaylistsData();
+  }
+
+  // Event listeners
+  if (sortByCamelotBtn) {
+    sortByCamelotBtn.onclick = () => {
+      currentSort = 'camelot';
+      updateActiveSortButton();
+      applySort();
+    };
+  }
+
+  if (sortByBPMBtn) {
+    sortByBPMBtn.onclick = () => {
+      currentSort = 'bpm';
+      updateActiveSortButton();
+      applySort();
+    };
+  }
+
+  if (sortByEnergyBtn) {
+    sortByEnergyBtn.onclick = () => {
+      currentSort = 'energy';
+      updateActiveSortButton();
+      applySort();
+    };
+  }
+
+  if (sortByPositionBtn) {
+    sortByPositionBtn.onclick = () => {
+      currentSort = 'position';
+      updateActiveSortButton();
+      applySort();
+    };
+  }
+
+  if (sortDirectionBtn) {
+    sortDirectionBtn.onclick = () => {
+      sortAscending = !sortAscending;
+      updateActiveSortButton();
+      applySort();
+    };
+  }
+
+  updateActiveSortButton();
+}
+
+// Update track positions after sorting (to maintain order in data)
+function updateTrackPositions(playlist) {
+  if (!playlist || !playlist.tracks) return;
+  playlist.tracks.forEach((track, index) => {
+    track.position = index;
+  });
 }
 
 // --- TOGGLE DE VUE (CARTES / LISTE) ---

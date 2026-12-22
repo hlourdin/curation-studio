@@ -182,6 +182,26 @@
             </div>
           </div>
 
+          <!-- Track Sorting Toolbar -->
+          <div class="sort-toolbar" id="sort-toolbar">
+            <span class="sort-label">Trier par :</span>
+            <button class="sort-btn" id="sort-by-camelot" data-sort="camelot" title="Trier par clé Camelot (harmonic mixing)">
+              <span>Camelot</span>
+            </button>
+            <button class="sort-btn" id="sort-by-bpm" data-sort="bpm" title="Trier par BPM">
+              <span>BPM</span>
+            </button>
+            <button class="sort-btn" id="sort-by-energy" data-sort="energy" title="Trier par niveau d'énergie">
+              <span>Énergie</span>
+            </button>
+            <button class="sort-btn" id="sort-by-position" data-sort="position" title="Rétablir l'ordre original">
+              <span>Position</span>
+            </button>
+            <button class="sort-btn sort-direction-btn" id="sort-direction" data-direction="asc" title="Changer l'ordre (croissant/décroissant)">
+              <span id="sort-direction-label">↑↓</span>
+            </button>
+          </div>
+
           <!-- Tracklist Grid -->
           <section class="tracks-grid" id="tracks-grid">
             <!-- Rempli dynamiquement par JS avec Double-Bezel Architecture -->
