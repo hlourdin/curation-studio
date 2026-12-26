@@ -2066,44 +2066,44 @@ function createSmartSortModal() {
   const options = getSmartSortOptions();
 
   smartSortModal.innerHTML = `
-    <div class="modal smart-sort-modal-content" role="dialog" aria-labelledby="smart-sort-title">
+    <div class="modal" role="dialog" aria-labelledby="smart-sort-title">
       <div class="modal-header">
-        <h2 id="smart-sort-title">🎯 Smart Sort</h2>
+        <h2 id="smart-sort-title">Smart Sort</h2>
         <button class="modal-close-btn" onclick="hideSmartSortModal()" aria-label="Fermer">
           <span>×</span>
         </button>
       </div>
       
       <div class="modal-body">
-        <p style="margin-bottom: 15px;">
+        <p class="smart-sort-description">
           Choisissez une stratégie pour réorganiser automatiquement votre playlist 
           en utilisant BPM, Camelot Wheel et Énergie.
         </p>
 
-        <div class="smart-sort-options" style="margin-bottom: 20px;">
+        <div class="smart-sort-options">
           ${options.map((opt, idx) => `
-            <label class="smart-sort-option" style="display: block; margin: 8px 0; cursor: pointer; ${idx > 0 ? 'border-top: 1px solid var(--border); padding-top: 10px;' : ''}">
+            <label class="smart-sort-option" data-first="${idx === 0}">
               <input type="radio" name="smart-sort-strategy" value="${opt.id}" 
                      ${idx === 0 ? 'checked' : ''} 
-                     onchange="smartSortStrategy = '${opt.id}'; updateSmartSortPreview()" 
-                     style="margin-right: 10px;">
-              <strong>${opt.icon} ${opt.name}</strong>
-              <span style="opacity: 0.7; margin-left: 10px;">${opt.description}</span>
+                     onchange="smartSortStrategy = '${opt.id}'; updateSmartSortPreview()">
+              <span class="option-icon">${opt.icon}</span>
+              <span class="option-label"><strong>${opt.name}</strong></span>
+              <span class="option-desc">${opt.description}</span>
             </label>
           `).join('')}
         </div>
 
-        <div class="visualization-preview" id="smart-sort-preview" style="margin: 20px 0;">
-          <p style="text-align: center; color: var(--text-secondary);">
+        <div id="smart-sort-preview">
+          <p class="preview-title">
             Sélectionnez une stratégie pour voir la prévisualisation
           </p>
         </div>
 
-        <div style="display: flex; gap: 10px; margin-top: 10px; justify-content: center;">
-          <button class="btn btn-secondary" onclick="hideSmartSortModal()" style="padding: 8px 16px;">
+        <div class="modal-footer">
+          <button class="btn btn-secondary" onclick="hideSmartSortModal()">
             Annuler
           </button>
-          <button class="btn btn-primary" onclick="applySmartSortFromModal()" style="padding: 8px 16px;">
+          <button class="btn btn-primary" onclick="applySmartSortFromModal()">
             Appliquer Smart Sort
           </button>
         </div>

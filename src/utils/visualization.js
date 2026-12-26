@@ -236,25 +236,21 @@ export function createTrackMiniVisualization(track, width = 100, height = 30) {
  */
 export function createComparisonVisualization(originalTracks, sortedTracks, width = 400, height = 200) {
   if (!originalTracks || !sortedTracks || originalTracks.length === 0) {
-    return '';
+    return '<p class="preview-title">Aucun morceau avec données BPM/Énergie</p>';
   }
 
-  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const bgColor = isDark ? '#1a1a1a' : '#ffffff';
-  const textColor = isDark ? '#ffffff' : '#000000';
-
   // Calculate curves for both orders
-  const originalSvg = createCurveVisualization(originalTracks, width / 2 - 10, height - 40);
-  const sortedSvg = createCurveVisualization(sortedTracks, width / 2 - 10, height - 40);
+  const originalSvg = createCurveVisualization(originalTracks, width / 2 - 15, height - 50);
+  const sortedSvg = createCurveVisualization(sortedTracks, width / 2 - 15, height - 50);
 
   return `
-    <div style="display: flex; gap: 20px; align-items: flex-end; height: ${height}px; padding: 10px 0;">
-      <div style="text-align: center; flex: 1;">
-        <div style="font-size: 12px; color: ${textColor}; margin-bottom: 5px;">Original</div>
+    <div class="comparison-container">
+      <div class="preview-panel">
+        <div class="panel-title">Original</div>
         ${originalSvg}
       </div>
-      <div style="text-align: center; flex: 1;">
-        <div style="font-size: 12px; color: ${textColor}; margin-bottom: 5px;">Smart Sort</div>
+      <div class="preview-panel">
+        <div class="panel-title">Smart Sort</div>
         ${sortedSvg}
       </div>
     </div>

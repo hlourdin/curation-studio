@@ -2100,81 +2100,198 @@ button {
   border-color: var(--signal);
 }
 
-/* Smart Sort Modal */
+/* Smart Sort Modal - Harmonized with Lookbook design */
 #smart-sort-modal {
   z-index: 100;
 }
 
-.smart-sort-modal-content {
-  max-width: 700px;
+#smart-sort-modal .modal {
+  border: none;
+  box-shadow: var(--lift);
 }
 
-.smart-sort-modal-content .modal-header {
-  margin-bottom: 1rem;
+#smart-sort-modal .modal-header {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 1.25rem;
+}
+
+#smart-sort-modal .modal-header h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.smart-sort-description {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  margin-bottom: 1.5rem;
+  max-width: 500px;
 }
 
 .smart-sort-options {
-  background: var(--paper-raised);
-  border: 1px solid var(--rule);
-  border-radius: 0;
-  padding: 0.5rem;
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 1.5rem;
 }
 
 .smart-sort-option {
   display: flex;
   align-items: center;
-  padding: 0.5rem;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
   cursor: pointer;
-  transition: background-color 0.2s var(--ease);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+  border: 1px solid transparent;
+  border-radius: 0;
 }
 
 .smart-sort-option:hover {
-  background: var(--paper);
+  background: var(--paper-raised);
+  border-color: var(--rule-strong);
 }
 
 .smart-sort-option input[type="radio"] {
-  margin-right: 0.75rem;
-  accent-color: var(--signal);
+  appearance: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--rule);
+  border-radius: 50%;
+  position: relative;
+  flex-shrink: 0;
+  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease);
 }
 
 .smart-sort-option input[type="radio"]:checked {
-  background: var(--signal);
   border-color: var(--signal);
+  background: var(--signal);
+}
+
+.smart-sort-option input[type="radio"]:checked::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--paper);
+  border-radius: 50%;
+}
+
+.smart-sort-option .option-icon {
+  font-size: 1.25rem;
+  width: 1.5rem;
+  text-align: center;
+}
+
+.smart-sort-option .option-label {
+  flex: 1;
 }
 
 .smart-sort-option strong {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--ink);
+  text-transform: uppercase;
 }
 
 .smart-sort-option span {
-  font-size: 0.875rem;
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  line-height: 1.4;
 }
 
 #smart-sort-preview {
-  min-height: 150px;
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  background: var(--paper-raised);
   border: 1px solid var(--rule);
   border-radius: 0;
-  padding: 1rem;
-  background: var(--paper-raised);
+}
+
+#smart-sort-preview .preview-title {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  margin-bottom: 1rem;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 #smart-sort-preview svg {
   width: 100%;
   height: auto;
-  max-height: 200px;
+  max-height: 220px;
 }
 
-#smart-sort-preview div {
+#smart-sort-preview .comparison-container {
   display: flex;
-  gap: 20px;
-  align-items: flex-end;
-  height: auto;
-  max-height: 200px;
+  gap: 1.5rem;
+  align-items: flex-start;
 }
 
-#smart-sort-preview .visualization-preview {
+#smart-sort-preview .preview-panel {
   flex: 1;
   text-align: center;
+}
+
+#smart-sort-preview .panel-title {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.75rem;
+}
+
+.smart-sort-modal-content .modal-body {
+  padding: 0 0 0 0;
+}
+
+#smart-sort-modal .modal-footer {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+  margin-top: 1.5rem;
+}
+
+#smart-sort-modal .modal-footer .btn {
+  min-width: 100px;
+  padding: 0.5rem 1.25rem;
+}
+
+#smart-sort-modal .modal-footer .btn-primary {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--signal);
+}
+
+#smart-sort-modal .modal-footer .btn-primary:hover {
+  background: var(--signal-light);
+  border-color: var(--signal-light);
+}
+
+#smart-sort-modal .modal-footer .btn-secondary {
+  background: var(--paper-raised);
+  color: var(--ink);
+  border-color: var(--rule);
+}
+
+#smart-sort-modal .modal-footer .btn-secondary:hover {
+  background: var(--paper);
+  border-color: var(--rule-strong);
 }
 
 .modal-subtitle {
