@@ -1,24 +1,51 @@
 /**
  * Smart sorting algorithms for Curation Studio
- * Combines Camelot wheel compatibility, BPM proximity, and energy flow
+ * Combines Camelot wheel compatibility, BPM proximity, and energy flow.
+ * Tracks without audio metadata are always placed at the end.
  */
 
 import { parseCamelot, getCompatibleKeys } from './camelot.js';
 import { getValidBpm, getValidEnergy } from './sorters.js';
 
+function hasAnyAudioMetadata(track) {
+  return (
+    parseCamelot(track?.camelot) !== null ||
+    getValidBpm(track) !== null ||
+    getValidEnergy(track) !== null
+  );
+}
+
+function compareCamelotAsc(trackA, trackB) {
+  const a = parseCamelot(trackA?.camelot);
+  const b = parseCamelot(trackB?.camelot);
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  if (a.number !== b.number) return a.number - b.number;
+  return a.letter === b.letter ? 0 : a.letter < b.letter ? -1 : 1;
+}
+
+function compareBpmAsc(trackA, trackB) {
+  const a = getValidBpm(trackA);
+  const b = getValidBpm(trackB);
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a - b;
+}
+
 /**
  * Calculate harmonic compatibility score (0-1)
  * 1 = same Camelot code (perfect harmonic mix)
- * 0.7 = directly compatible (neighbors on wheel)
+ * 0.7 = directly compatible (neighbors or relative on wheel)
  * 0.3 = same mode (A or B)
- * 0 = incompatible
+ * 0 = incompatible or missing
  */
 function getHarmonicScore(trackA, trackB) {
   const camelotA = parseCamelot(trackA?.camelot);
   const camelotB = parseCamelot(trackB?.camelot);
 
   if (!camelotA || !camelotB) return 0;
-
   if (camelotA.code === camelotB.code) return 1;
   if (getCompatibleKeys(camelotA.code).includes(camelotB.code)) return 0.7;
   if (camelotA.letter === camelotB.letter) return 0.3;
@@ -26,14 +53,14 @@ function getHarmonicScore(trackA, trackB) {
 }
 
 /**
- * Calculate BPM proximity score (0-1)
- * Closer BPM = higher score
+ * Calculate BPM proximity score (0-1). Missing BPM scores 0 so unanalyzed
+ * tracks never outrank analyzed tracks.
  */
 function getBpmScore(trackA, trackB, bpmTolerance = 10) {
   const bpmA = getValidBpm(trackA);
   const bpmB = getValidBpm(trackB);
 
-  if (bpmA === null || bpmB === null) return 0.5;
+  if (bpmA === null || bpmB === null) return 0;
 
   const diff = Math.abs(bpmA - bpmB);
   if (diff <= bpmTolerance) return 1;
@@ -43,14 +70,14 @@ function getBpmScore(trackA, trackB, bpmTolerance = 10) {
 }
 
 /**
- * Calculate energy flow score (0-1)
- * Ideal: gradual energy changes
+ * Calculate energy flow score (0-1). Missing energy scores 0 so unanalyzed
+ * tracks never outrank analyzed tracks.
  */
 function getEnergyScore(trackA, trackB, targetEnergyDiff = 0.1) {
   const energyA = getValidEnergy(trackA);
   const energyB = getValidEnergy(trackB);
 
-  if (energyA === null || energyB === null) return 0.5;
+  if (energyA === null || energyB === null) return 0;
 
   const diff = Math.abs(energyA - energyB);
   if (diff <= targetEnergyDiff) return 1;
@@ -64,23 +91,30 @@ function getEnergyScore(trackA, trackB, targetEnergyDiff = 0.1) {
  * Priorité : Compatibilité Camelot > Proximité BPM > Énergie similaire
  */
 export function smartSortHarmonicMix(tracks) {
-  if (!tracks || tracks.length <= 1) return [...tracks];
+  if (!Array.isArray(tracks) || tracks.length <= 1) return [...(tracks || [])];
 
-  const sorted = [tracks[0]];
-  const remaining = [...tracks.slice(1)];
+  const withData = tracks.filter(hasAnyAudioMetadata);
+  const withoutData = tracks.filter(t => !hasAnyAudioMetadata(t));
+  if (withData.length <= 1) return [...withData, ...withoutData];
+
+  // Prefer starting from the first track that has a Camelot key
+  const anchorIdx = withData.findIndex(t => parseCamelot(t?.camelot) !== null);
+  const startIdx = anchorIdx >= 0 ? anchorIdx : 0;
+
+  const sorted = [withData[startIdx]];
+  const remaining = withData.filter((_, idx) => idx !== startIdx);
 
   while (remaining.length > 0) {
     const lastTrack = sorted[sorted.length - 1];
     let bestIndex = 0;
     let bestScore = -1;
 
-    for (let i = 0; i < remaining.length; i++) {
+    for (let i = 0; i < remaining.length; i += 1) {
       const candidate = remaining[i];
-      const score = (
+      const score =
         getHarmonicScore(lastTrack, candidate) * 0.5 +
         getBpmScore(lastTrack, candidate) * 0.3 +
-        getEnergyScore(lastTrack, candidate) * 0.2
-      );
+        getEnergyScore(lastTrack, candidate) * 0.2;
 
       if (score > bestScore) {
         bestScore = score;
@@ -91,48 +125,46 @@ export function smartSortHarmonicMix(tracks) {
     sorted.push(remaining.splice(bestIndex, 1)[0]);
   }
 
-  return sorted;
+  return [...sorted, ...withoutData];
 }
 
 /**
  * Strategy 2: Energy Wave
- * Crée une montée progressive d'énergie avec BPM cohérent
+ * Crée une montée ou descente progressive d'énergie avec BPM cohérent et Camelot numérique
  */
 export function smartSortEnergyWave(tracks, direction = 'ascending') {
-  if (!tracks || tracks.length <= 1) return [...tracks];
+  if (!Array.isArray(tracks) || tracks.length <= 1) return [...(tracks || [])];
 
-  const energyBands = {};
+  const energyBands = new Map();
+  const withoutEnergy = [];
   const bandSize = 0.1;
 
-  tracks.forEach(track => {
+  for (const track of tracks) {
     const energy = getValidEnergy(track);
     if (energy !== null) {
       const band = Math.floor(energy / bandSize);
-      if (!energyBands[band]) energyBands[band] = [];
-      energyBands[band].push(track);
+      if (!energyBands.has(band)) energyBands.set(band, []);
+      energyBands.get(band).push(track);
+    } else {
+      withoutEnergy.push(track);
     }
-  });
+  }
 
-  const sortedBands = Object.entries(energyBands)
-    .sort(([bandA], [bandB]) => direction === 'ascending' ? Number(bandA) - Number(bandB) : Number(bandB) - Number(bandA));
+  const sortedBands = [...energyBands.entries()].sort(([bandA], [bandB]) =>
+    direction === 'ascending' ? bandA - bandB : bandB - bandA
+  );
 
   const result = [];
   for (const [, bandTracks] of sortedBands) {
     const sortedBand = [...bandTracks].sort((a, b) => {
-      const bpmDiff = (getValidBpm(a) || 0) - (getValidBpm(b) || 0);
+      const bpmDiff = compareBpmAsc(a, b);
       if (bpmDiff !== 0) return bpmDiff;
-      return (a.camelot || '').localeCompare(b.camelot || '');
+      return compareCamelotAsc(a, b);
     });
     result.push(...sortedBand);
   }
 
-  tracks.forEach(track => {
-    if (getValidEnergy(track) === null && !result.includes(track)) {
-      result.push(track);
-    }
-  });
-
-  return result;
+  return [...result, ...withoutEnergy];
 }
 
 /**
@@ -140,103 +172,101 @@ export function smartSortEnergyWave(tracks, direction = 'ascending') {
  * Équilibre les 3 critères avec une approche gloutonne optimisée
  */
 export function smartSortHybrid(tracks) {
-  if (!tracks || tracks.length <= 1) return [...tracks];
+  if (!Array.isArray(tracks) || tracks.length <= 1) return [...(tracks || [])];
 
-  // Start with highest energy track as anchor
-  const sorted = [...tracks]
-    .filter(t => getValidEnergy(t) !== null)
-    .sort((a, b) => (getValidEnergy(b) || 0) - (getValidEnergy(a) || 0))
-    .slice(0, 1);
+  const withData = tracks.filter(hasAnyAudioMetadata);
+  const withoutData = tracks.filter(t => !hasAnyAudioMetadata(t));
+  if (withData.length <= 1) return [...withData, ...withoutData];
 
-  const remaining = tracks.filter(t => !sorted.includes(t));
+  // Anchor on highest energy track (fallback to first analyzed track)
+  let anchorIndex = 0;
+  let maxEnergy = -1;
+  withData.forEach((track, idx) => {
+    const energy = getValidEnergy(track);
+    if (energy !== null && energy > maxEnergy) {
+      maxEnergy = energy;
+      anchorIndex = idx;
+    }
+  });
+
+  const sorted = [withData[anchorIndex]];
+  const remaining = withData.filter((_, idx) => idx !== anchorIndex);
 
   while (remaining.length > 0) {
     const lastTrack = sorted[sorted.length - 1];
-    let bestTrack = null;
+    let bestIndex = 0;
     let bestScore = -Infinity;
 
-    for (const candidate of remaining) {
-      const harmonic = getHarmonicScore(lastTrack, candidate);
-      const bpm = getBpmScore(lastTrack, candidate, 15);
-      const energy = getEnergyScore(lastTrack, candidate, 0.15);
+    const firstHalf = sorted.length < withData.length / 2;
+    const harmonicWeight = firstHalf ? 0.4 : 0.3;
+    const bpmWeight = 0.35;
+    const energyWeight = firstHalf ? 0.25 : 0.35;
 
-      const harmonicWeight = sorted.length < tracks.length / 2 ? 0.4 : 0.3;
-      const bpmWeight = 0.35;
-      const energyWeight = sorted.length < tracks.length / 2 ? 0.25 : 0.35;
-
-      let score = (
-        harmonic * harmonicWeight +
-        bpm * bpmWeight +
-        energy * energyWeight
-      );
-
-      if (sorted.length === 0 && getValidEnergy(candidate) !== null) {
-        score += 0.5;
-      }
+    for (let i = 0; i < remaining.length; i += 1) {
+      const candidate = remaining[i];
+      const score =
+        getHarmonicScore(lastTrack, candidate) * harmonicWeight +
+        getBpmScore(lastTrack, candidate, 15) * bpmWeight +
+        getEnergyScore(lastTrack, candidate, 0.15) * energyWeight;
 
       if (score > bestScore) {
         bestScore = score;
-        bestTrack = candidate;
+        bestIndex = i;
       }
     }
 
-    if (bestTrack) {
-      sorted.push(bestTrack);
-      remaining.splice(remaining.indexOf(bestTrack), 1);
-    }
+    sorted.push(remaining.splice(bestIndex, 1)[0]);
   }
 
-  return sorted;
+  return [...sorted, ...withoutData];
 }
 
 /**
  * Strategy 4: BPM Pyramid
- * Monte et descend en BPM avec compatibilité Camelot
+ * Monte jusqu'au pic BPM au centre puis redescend symétriquement, avec compatibilité Camelot
  */
 export function smartSortBpmPyramid(tracks) {
-  if (!tracks || tracks.length <= 1) return [...tracks];
+  if (!Array.isArray(tracks) || tracks.length <= 1) return [...(tracks || [])];
 
-  const bpmBands = {};
+  const bpmBands = new Map();
+  const withoutBpm = [];
   const bandSize = 10;
 
-  tracks.forEach(track => {
+  for (const track of tracks) {
     const bpm = getValidBpm(track);
     if (bpm !== null) {
       const band = Math.floor(bpm / bandSize) * bandSize;
-      if (!bpmBands[band]) bpmBands[band] = [];
-      bpmBands[band].push(track);
+      if (!bpmBands.has(band)) bpmBands.set(band, []);
+      bpmBands.get(band).push(track);
+    } else {
+      withoutBpm.push(track);
+    }
+  }
+
+  const sortedBandKeys = [...bpmBands.keys()].sort((a, b) => a - b);
+
+  // Build true symmetric pyramid with the highest BPM band at the center peak:
+  // e.g. [90, 100, 110, 120, 130] -> ascending [90, 110, 130], descending [120, 100]
+  const ascending = [];
+  const descending = [];
+  sortedBandKeys.forEach((band, idx) => {
+    if (idx % 2 === 0 || idx === sortedBandKeys.length - 1) {
+      ascending.push(band);
+    } else {
+      descending.unshift(band);
     }
   });
-
-  const sortedBandKeys = Object.keys(bpmBands)
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  const pyramidOrder = [];
-  const middleIndex = Math.floor(sortedBandKeys.length / 2);
-
-  for (let i = 0; i <= middleIndex; i++) {
-    pyramidOrder.push(sortedBandKeys[i]);
-  }
-  for (let i = sortedBandKeys.length - 1; i > middleIndex; i--) {
-    pyramidOrder.push(sortedBandKeys[i]);
-  }
+  const pyramidOrder = [...ascending, ...descending];
 
   const result = [];
   for (const band of pyramidOrder) {
-    if (bpmBands[band]) {
-      const sortedBand = smartSortHarmonicMix(bpmBands[band]);
-      result.push(...sortedBand);
+    const bandTracks = bpmBands.get(band);
+    if (bandTracks) {
+      result.push(...smartSortHarmonicMix(bandTracks));
     }
   }
 
-  tracks.forEach(track => {
-    if (getValidBpm(track) === null && !result.includes(track)) {
-      result.push(track);
-    }
-  });
-
-  return result;
+  return [...result, ...withoutBpm];
 }
 
 /**
@@ -244,7 +274,7 @@ export function smartSortBpmPyramid(tracks) {
  * Returns { bpmData, energyData, camelotData } for chart rendering
  */
 export function generateVisualizationData(tracks, width = 400, height = 200) {
-  if (!tracks || tracks.length === 0) {
+  if (!Array.isArray(tracks) || tracks.length === 0) {
     return { bpmData: [], energyData: [], camelotData: [] };
   }
 
@@ -253,36 +283,36 @@ export function generateVisualizationData(tracks, width = 400, height = 200) {
   const camelotData = [];
 
   tracks.forEach((track, index) => {
-    const x = (index / (tracks.length - 1)) * width;
-    
-    // BPM data - only push if valid
+    const x = tracks.length === 1 ? width / 2 : (index / (tracks.length - 1)) * width;
+
     const bpm = getValidBpm(track);
     if (bpm !== null) {
       bpmData.push({
         x,
-        y: height - (bpm / 200 * height),
+        y: height - (Math.min(bpm, 200) / 200) * height,
         value: bpm,
+        index,
         trackId: track.id,
         trackTitle: track.title
       });
     }
 
-    // Energy data - only push if valid
     const energy = getValidEnergy(track);
     if (energy !== null) {
       energyData.push({
         x,
-        y: height - (energy * height),
+        y: height - energy * height,
         value: energy,
+        index,
         trackId: track.id,
         trackTitle: track.title
       });
     }
 
-    // Camelot data - always push for coloring
-    const camelot = parseCamelot(track.camelot);
+    const camelot = parseCamelot(track?.camelot);
     camelotData.push({
       x,
+      index,
       camelot: camelot?.code || null,
       trackId: track.id
     });
@@ -311,14 +341,14 @@ export function applySmartSort(tracks, strategy = 'hybrid') {
 }
 
 /**
- * Generate all smart sort options for UI dropdown
+ * Generate all smart sort options for UI selection
  */
 export function getSmartSortOptions() {
   return [
-    { id: 'hybrid', name: 'Smart Sort (Hybride)', description: 'Équilibre Camelot + BPM + Énergie', icon: '🎯' },
+    { id: 'hybrid', name: 'Hybride (Recommandé)', description: 'Équilibre Camelot + BPM + Énergie', icon: '🎯' },
     { id: 'harmonic', name: 'Mix Harmonique', description: 'Compatibilité Camelot prioritaire', icon: '🎵' },
-    { id: 'energy-asc', name: 'Montée d\'Énergie', description: 'Énergie croissante, BPM stable', icon: '⚡' },
-    { id: 'energy-desc', name: 'Descente d\'Énergie', description: 'Énergie décroissante, BPM stable', icon: '⚡' },
-    { id: 'bpm-pyramid', name: 'Pyramide BPM', description: 'Montée puis descente en BPM', icon: '🔺' }
+    { id: 'energy-asc', name: 'Montée d\'Énergie', description: 'Énergie croissante, BPM cohérent', icon: '⚡' },
+    { id: 'energy-desc', name: 'Descente d\'Énergie', description: 'Énergie décroissante, BPM cohérent', icon: '⚡' },
+    { id: 'bpm-pyramid', name: 'Pyramide BPM', description: 'Montée au pic puis descente en BPM', icon: '🔺' }
   ];
 }

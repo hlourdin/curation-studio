@@ -9,6 +9,11 @@ import {
   getSmartSortOptions,
   generateVisualizationData
 } from '../src/utils/smart-sort.js';
+import {
+  CAMELOT_WHEEL_COLORS,
+  createComparisonVisualization,
+  createCurveVisualization
+} from '../src/utils/visualization.js';
 
 // Test data with various combinations of metadata
 const testTracks = [
@@ -232,5 +237,64 @@ test('smartSortHybrid handles all tracks without metadata', () => {
   const sorted = smartSortHybrid(noMetadataTracks);
   
   assert.equal(sorted.length, 2);
-  // Order might be preserved or arbitrary, but should not crash
+});
+
+test('smartSortHarmonicMix puts unanalyzed tracks last even when tracks[0] has no metadata', () => {
+  const tracks = [
+    { id: 'empty-first', camelot: null, bpm: null, energy: null },
+    { id: 'a', camelot: '7A', bpm: 120, energy: 0.7 },
+    { id: 'empty-mid', camelot: '', bpm: null, energy: null },
+    { id: 'b', camelot: '8A', bpm: 155, energy: 0.2 }
+  ];
+
+  const sorted = smartSortHarmonicMix(tracks);
+  assert.deepEqual(sorted.map(t => t.id), ['a', 'b', 'empty-first', 'empty-mid']);
+});
+
+test('smartSortEnergyWave sorts Camelot numerically (2A before 10A) and places missing BPM last in band', () => {
+  const tracks = [
+    { id: 'ten', camelot: '10A', bpm: 120, energy: 0.72 },
+    { id: 'no-bpm', camelot: '1A', bpm: null, energy: 0.75 },
+    { id: 'two', camelot: '2A', bpm: 120, energy: 0.74 }
+  ];
+
+  const sorted = smartSortEnergyWave(tracks, 'ascending');
+  assert.deepEqual(sorted.map(t => t.id), ['two', 'ten', 'no-bpm']);
+});
+
+test('smartSortBpmPyramid places the highest BPM band at the center peak', () => {
+  const tracks = [
+    { id: 'b90', bpm: 92, camelot: '1A', energy: 0.5 },
+    { id: 'b100', bpm: 102, camelot: '2A', energy: 0.5 },
+    { id: 'b110', bpm: 112, camelot: '3A', energy: 0.5 },
+    { id: 'b120', bpm: 122, camelot: '4A', energy: 0.5 },
+    { id: 'b130', bpm: 132, camelot: '5A', energy: 0.5 },
+    { id: 'none', bpm: null, camelot: null, energy: null }
+  ];
+
+  const sorted = smartSortBpmPyramid(tracks);
+  // 90 -> 110 -> 130 (peak at center index 2) -> 120 -> 100 -> missing last
+  assert.deepEqual(sorted.map(t => t.id), ['b90', 'b110', 'b130', 'b120', 'b100', 'none']);
+});
+
+test('generateVisualizationData and createCurveVisualization handle single track without NaN', () => {
+  const single = [{ id: 'only', title: 'Solo', camelot: '8B', bpm: 124, energy: 0.65 }];
+  const data = generateVisualizationData(single, 400, 200);
+  assert.equal(Number.isNaN(data.bpmData[0].x), false);
+  assert.equal(data.bpmData[0].x, 200);
+
+  const svg = createCurveVisualization(single, 420, 200);
+  assert.match(svg, /<svg/);
+  assert.equal(svg.includes('NaN'), false);
+  assert.match(svg, new RegExp(CAMELOT_WHEEL_COLORS[8]));
+});
+
+test('createComparisonVisualization renders distinct BPM/Energy colors and clean HTML legend', () => {
+  const html = createComparisonVisualization(testTracks, smartSortHybrid(testTracks), 420, 200);
+  assert.match(html, /class="comparison-container"/);
+  assert.match(html, /class="preview-legend"/);
+  assert.equal(html.includes('NaN'), false);
+  assert.equal(html.includes('Courbe BPM (vert)'), false);
+  assert.match(html, /stroke="var\(--ink\)"/);
+  assert.match(html, /stroke="var\(--signal\)"/);
 });

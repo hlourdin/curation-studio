@@ -20,12 +20,10 @@ import {
 
 import {
   applySmartSort,
-  getSmartSortOptions,
-  generateVisualizationData
+  getSmartSortOptions
 } from './utils/smart-sort.js';
 
 import {
-  createCurveVisualization,
   createComparisonVisualization
 } from './utils/visualization.js';
 
@@ -2006,9 +2004,7 @@ let sortAscending = true;
 // Smart Sort state
 let smartSortModal = null;
 let smartSortStrategy = 'hybrid';
-
-// Visualization state
-let visualizationModal = null;
+let isSurpriseAnimating = false;
 
 function isTrackOrderModifiedFromSaved(tracks) {
   if (!Array.isArray(tracks) || tracks.length < 2) return false;
@@ -2053,64 +2049,74 @@ function updateSortToolbarUI() {
 // --- SMART SORT FUNCTIONS ---
 
 /**
- * Create the Smart Sort modal with visualization
+ * Persist the given track order to Supabase (or localStorage in local fallback)
+ * and update saved track positions.
+ */
+async function persistTrackOrder(playlist, orderedTracks) {
+  if (!playlist || !Array.isArray(orderedTracks) || orderedTracks.length === 0) return;
+
+  if (isSupabaseConfigured) {
+    const updated = await saveTracksOrder(playlist, orderedTracks);
+    if (updated?.playlistRevision) playlist._revision = updated.playlistRevision;
+  }
+
+  playlist.tracks = orderedTracks;
+  playlistTracks = orderedTracks;
+  updateTrackPositions(playlist);
+  savePlaylistsData();
+}
+
+/**
+ * Create the Smart Sort modal with visualization (uses native DOM listeners
+ * and the Studio's Lookbook .modal-backdrop / .modal-card classes).
  */
 function createSmartSortModal() {
   if (smartSortModal) return;
 
   smartSortModal = document.createElement('div');
   smartSortModal.id = 'smart-sort-modal';
-  smartSortModal.className = 'modal-overlay';
-  smartSortModal.style.display = 'none';
+  smartSortModal.className = 'modal-backdrop hidden';
 
   const options = getSmartSortOptions();
 
   smartSortModal.innerHTML = `
-    <div class="modal" role="dialog" aria-labelledby="smart-sort-title">
-      <div class="modal-header">
-        <h2 id="smart-sort-title">Smart Sort</h2>
-        <button class="modal-close-btn" onclick="hideSmartSortModal()" aria-label="Fermer">
-          <span>×</span>
-        </button>
-      </div>
-      
-      <div class="modal-body">
+    <div class="modal-card smart-sort-modal-card" role="dialog" aria-modal="true" aria-labelledby="smart-sort-title">
+      <div class="modal-inner">
+        <div class="modal-header">
+          <h3 class="modal-title" id="smart-sort-title">Smart Sort</h3>
+          <button type="button" id="close-smart-sort-modal" class="close-modal-btn" title="Fermer" aria-label="Fermer">&times;</button>
+        </div>
+
         <p class="smart-sort-description">
-          Choisissez une stratégie pour réorganiser automatiquement votre playlist 
-          en utilisant BPM, Camelot Wheel et Énergie.
+          Choisissez une stratégie pour réorganiser votre playlist selon la roue de Camelot, le BPM et l’énergie.
         </p>
 
         <div class="smart-sort-header-row">
           <div class="smart-sort-options">
             ${options.map((opt, idx) => `
-              <label class="smart-sort-option" data-first="${idx === 0}">
-                <input type="radio" name="smart-sort-strategy" value="${opt.id}" 
-                       ${idx === 0 ? 'checked' : ''} 
-                       onchange="smartSortStrategy = '${opt.id}'; updateSmartSortPreview()">
-                <span class="option-icon">${opt.icon}</span>
-                <span class="option-label"><strong>${opt.name}</strong></span>
-                <span class="option-desc">${opt.description}</span>
+              <label class="smart-sort-option">
+                <input type="radio" name="smart-sort-strategy" value="${escapeHTML(opt.id)}" ${idx === 0 ? 'checked' : ''}>
+                <span class="option-icon" aria-hidden="true">${opt.icon}</span>
+                <span class="option-label">
+                  <strong>${escapeHTML(opt.name)}</strong>
+                  <span class="option-desc">${escapeHTML(opt.description)}</span>
+                </span>
               </label>
             `).join('')}
           </div>
-          <button class="btn btn-surprise" id="surprise-me-btn" onclick="surpriseMe()" title="Choisir une stratégie au hasard">
+          <button type="button" class="btn-surprise" id="surprise-me-btn" title="Choisir une stratégie au hasard">
             🎲 Surprise Me
           </button>
         </div>
 
         <div id="smart-sort-preview">
-          <p class="preview-title">
-            Sélectionnez une stratégie pour voir la prévisualisation
-          </p>
+          <p class="preview-title">Sélectionnez une stratégie pour voir la prévisualisation</p>
         </div>
 
-        <div class="modal-footer">
-          <button class="btn btn-secondary" onclick="hideSmartSortModal()">
-            Annuler
-          </button>
-          <button class="btn btn-primary" onclick="applySmartSortFromModal()">
-            Appliquer Smart Sort
-          </button>
+        <div class="modal-actions smart-sort-footer">
+          <button type="button" id="cancel-smart-sort-btn" class="nav-action-pill">Annuler</button>
+          <button type="button" id="preview-apply-smart-sort-btn" class="nav-action-pill">Appliquer (aperçu)</button>
+          <button type="button" id="save-apply-smart-sort-btn" class="nav-action-pill highlight">Appliquer &amp; enregistrer</button>
         </div>
       </div>
     </div>
@@ -2118,18 +2124,35 @@ function createSmartSortModal() {
 
   document.body.appendChild(smartSortModal);
 
-  // Setup visualization preview update
-  window.updateSmartSortPreview = () => {
-    updateSmartSortPreview();
-  };
+  const closeBtn = smartSortModal.querySelector('#close-smart-sort-modal');
+  const cancelBtn = smartSortModal.querySelector('#cancel-smart-sort-btn');
+  const surpriseBtn = smartSortModal.querySelector('#surprise-me-btn');
+  const previewApplyBtn = smartSortModal.querySelector('#preview-apply-smart-sort-btn');
+  const saveApplyBtn = smartSortModal.querySelector('#save-apply-smart-sort-btn');
 
-  window.applySmartSortFromModal = () => {
-    applySmartSortFromModal();
-  };
+  closeBtn?.addEventListener('click', hideSmartSortModal);
+  cancelBtn?.addEventListener('click', hideSmartSortModal);
+  surpriseBtn?.addEventListener('click', surpriseMe);
+  previewApplyBtn?.addEventListener('click', () => applySmartSortFromModal({ persist: false }));
+  saveApplyBtn?.addEventListener('click', () => applySmartSortFromModal({ persist: true }));
 
-  window.surpriseMe = () => {
-    surpriseMe();
-  };
+  smartSortModal.addEventListener('click', (e) => {
+    if (e.target === smartSortModal) hideSmartSortModal();
+  });
+
+  smartSortModal.querySelectorAll('input[name="smart-sort-strategy"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      smartSortStrategy = radio.value;
+      updateSmartSortPreview();
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && smartSortModal && !smartSortModal.classList.contains('hidden')) {
+      hideSmartSortModal();
+    }
+  });
 }
 
 /**
@@ -2145,100 +2168,133 @@ function updateSmartSortPreview() {
   const originalTracks = [...playlist.tracks];
   const sortedTracks = applySmartSort(originalTracks, smartSortStrategy);
 
-  // Generate comparison visualization
-  const comparisonHTML = createComparisonVisualization(originalTracks, sortedTracks, 400, 200);
-  previewContainer.innerHTML = comparisonHTML;
+  previewContainer.innerHTML = createComparisonVisualization(originalTracks, sortedTracks, 420, 200);
 }
 
 /**
- * Apply Smart Sort from the modal
+ * Apply Smart Sort from the modal (either non-destructive preview or immediate DB save)
  */
-function applySmartSortFromModal() {
+async function applySmartSortFromModal({ persist = false } = {}) {
   if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
 
   const playlist = playlists[activePlaylistSlug];
-  const sortedTracks = applySmartSort(playlist.tracks, smartSortStrategy);
+  const strategyUsed = smartSortStrategy;
+  const strategyLabel = getSmartSortOptions().find(o => o.id === strategyUsed)?.name || strategyUsed;
+  const sortedTracks = applySmartSort(playlist.tracks, strategyUsed);
 
-  // Apply the sorted order
+  if (persist) {
+    const saveBtn = document.getElementById('save-apply-smart-sort-btn');
+    try {
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Enregistrement…';
+      }
+      await persistTrackOrder(playlist, sortedTracks);
+      currentSort = 'position';
+      sortAscending = true;
+      renderTracks(playlist.tracks);
+      updateSortToolbarUI();
+      hideSmartSortModal();
+      showNotificationModal({
+        title: 'Smart Sort enregistré',
+        message: `L’ordre « <strong>${escapeHTML(strategyLabel)}</strong> » a été appliqué et enregistré.`,
+        showPreviewBtn: false
+      });
+    } catch (error) {
+      console.error('Sauvegarde Smart Sort :', error);
+      showNotificationModal({
+        title: 'Enregistrement impossible',
+        message: `Le Smart Sort n’a pas pu être enregistré (${escapeHTML(error.message || 'TRACK_REORDER_FAILED')}).`,
+        showPreviewBtn: false
+      });
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Appliquer & enregistrer';
+      }
+    }
+    return;
+  }
+
+  // Non-destructive preview: keeps saved track.position intact so "Position" reverts
+  // and "Enregistrer l'ordre" appears in the toolbar.
   playlist.tracks = sortedTracks;
   playlistTracks = sortedTracks;
-
+  currentSort = 'smart';
+  sortAscending = true;
   renderTracks(sortedTracks);
   updateSortToolbarUI();
-
-  // Update current sort state
-  currentSort = 'position';
-  sortAscending = true;
-
   hideSmartSortModal();
-  showNotificationModal({
-    title: 'Smart Sort appliqué',
-    message: `Playlist réorganisée avec la stratégie "${getSmartSortOptions().find(o => o.id === smartSortStrategy)?.name || smartSortStrategy}"`,
-    showPreviewBtn: false
-  });
 }
 
 /**
- * Surprise Me - Choose a random Smart Sort strategy with animation
+ * Surprise Me - Choose a random Smart Sort strategy with guarded animation
  */
 function surpriseMe() {
+  if (isSurpriseAnimating || !smartSortModal) return;
+
   const options = getSmartSortOptions();
   const randomOption = options[Math.floor(Math.random() * options.length)];
-  
-  // Animate the selection
-  const radioButtons = document.querySelectorAll('input[name="smart-sort-strategy"]');
+  const radioButtons = smartSortModal.querySelectorAll('input[name="smart-sort-strategy"]');
+  const btn = document.getElementById('surprise-me-btn');
+
+  isSurpriseAnimating = true;
+  if (btn) btn.disabled = true;
+
   let step = 0;
-  const totalSteps = 8; // Number of animations before landing
-  
+  const totalSteps = 6;
+
   const animate = () => {
     const randomIdx = Math.floor(Math.random() * radioButtons.length);
     radioButtons.forEach((rb, idx) => {
       rb.checked = idx === randomIdx;
     });
-    
+
     if (step < totalSteps) {
-      step++;
-      setTimeout(animate, 50 + step * 20); // Accelerate
-    } else {
-      // Land on the chosen option
-      smartSortStrategy = randomOption.id;
-      radioButtons.forEach(rb => {
-        rb.checked = rb.value === randomOption.id;
-      });
-      updateSmartSortPreview();
-      
-      // Show which one was chosen
-      const btn = document.getElementById('surprise-me-btn');
-      if (btn) {
-        btn.innerHTML = `${randomOption.icon} ${randomOption.name}`;
-        setTimeout(() => {
-          btn.innerHTML = '🎲 Surprise Me';
-        }, 2000);
-      }
+      step += 1;
+      window.setTimeout(animate, 50 + step * 20);
+      return;
+    }
+
+    smartSortStrategy = randomOption.id;
+    radioButtons.forEach(rb => {
+      rb.checked = rb.value === randomOption.id;
+    });
+    updateSmartSortPreview();
+    isSurpriseAnimating = false;
+
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = `${randomOption.icon} ${randomOption.name}`;
+      window.setTimeout(() => {
+        if (btn && !isSurpriseAnimating) btn.textContent = '🎲 Surprise Me';
+      }, 2000);
     }
   };
-  
+
   animate();
 }
 
 /**
- * Show the Smart Sort modal
+ * Show the Smart Sort modal with the requested initial strategy
  */
-function showSmartSortModal() {
+function showSmartSortModal(initialStrategy = 'hybrid') {
   if (!smartSortModal) {
     createSmartSortModal();
   }
 
-  // Reset to default strategy
-  smartSortStrategy = 'hybrid';
-  document.querySelector('input[name="smart-sort-strategy"][value="hybrid"]').checked = true;
+  smartSortStrategy = initialStrategy;
+  const targetRadio = smartSortModal.querySelector(
+    `input[name="smart-sort-strategy"][value="${initialStrategy}"]`
+  );
+  if (targetRadio) {
+    targetRadio.checked = true;
+  }
 
-  smartSortModal.style.display = 'flex';
+  smartSortModal.classList.remove('hidden');
   updateSmartSortPreview();
 
-  // Focus first radio
-  const firstRadio = smartSortModal.querySelector('input[name="smart-sort-strategy"]');
-  if (firstRadio) firstRadio.focus();
+  if (targetRadio) targetRadio.focus();
 }
 
 /**
@@ -2246,7 +2302,7 @@ function showSmartSortModal() {
  */
 function hideSmartSortModal() {
   if (smartSortModal) {
-    smartSortModal.style.display = 'none';
+    smartSortModal.classList.add('hidden');
   }
 }
 
@@ -2254,10 +2310,10 @@ function hideSmartSortModal() {
  * Toggle Smart Sort modal
  */
 function toggleSmartSortModal() {
-  if (smartSortModal && smartSortModal.style.display === 'flex') {
+  if (smartSortModal && !smartSortModal.classList.contains('hidden')) {
     hideSmartSortModal();
   } else {
-    showSmartSortModal();
+    showSmartSortModal('hybrid');
   }
 }
 
@@ -2315,14 +2371,7 @@ function setupSortToolbar() {
       if (saveOrderBtn) saveOrderBtn.disabled = true;
       if (label) label.textContent = 'Enregistrement…';
 
-      if (isSupabaseConfigured) {
-        const updated = await saveTracksOrder(playlist, orderedTracks);
-        if (updated?.revision) playlist._revision = updated.revision;
-      }
-
-      updateTrackPositions(playlist);
-      playlistTracks = playlist.tracks;
-      savePlaylistsData();
+      await persistTrackOrder(playlist, orderedTracks);
 
       currentSort = 'position';
       sortAscending = true;
@@ -2386,25 +2435,29 @@ function setupSortToolbar() {
     saveOrderBtn.onclick = () => saveSortedOrder();
   }
 
-  // Add Smart Sort button
-  const smartSortBtn = document.createElement('button');
-  smartSortBtn.id = 'smart-sort-btn';
-  smartSortBtn.className = 'sort-btn';
-  smartSortBtn.innerHTML = '<span>🎯 Smart Sort</span>';
-  smartSortBtn.title = 'Réorganiser automatiquement avec BPM, Camelot et Énergie';
-  smartSortBtn.onclick = () => toggleSmartSortModal();
-
-  sortToolbar.appendChild(smartSortBtn);
+  // Add Smart Sort button (guarded against duplicate injection)
+  if (!document.getElementById('smart-sort-btn')) {
+    const smartSortBtn = document.createElement('button');
+    smartSortBtn.type = 'button';
+    smartSortBtn.id = 'smart-sort-btn';
+    smartSortBtn.className = 'sort-btn';
+    smartSortBtn.innerHTML = '<span>🎯 Smart Sort</span>';
+    smartSortBtn.title = 'Réorganiser automatiquement avec BPM, Camelot et Énergie';
+    smartSortBtn.onclick = () => toggleSmartSortModal();
+    sortToolbar.appendChild(smartSortBtn);
+  }
 
   // Add Surprise Me button next to Smart Sort
-  const surpriseBtn = document.createElement('button');
-  surpriseBtn.id = 'surprise-me-toolbar-btn';
-  surpriseBtn.className = 'sort-btn surprise-btn';
-  surpriseBtn.innerHTML = '<span>🎲 Surprise</span>';
-  surpriseBtn.title = 'Choisir une stratégie au hasard et prévisualiser';
-  surpriseBtn.onclick = () => surpriseMeAndOpen();
-
-  sortToolbar.appendChild(surpriseBtn);
+  if (!document.getElementById('surprise-me-toolbar-btn')) {
+    const surpriseBtn = document.createElement('button');
+    surpriseBtn.type = 'button';
+    surpriseBtn.id = 'surprise-me-toolbar-btn';
+    surpriseBtn.className = 'sort-btn surprise-btn';
+    surpriseBtn.innerHTML = '<span>🎲 Surprise</span>';
+    surpriseBtn.title = 'Choisir une stratégie au hasard et prévisualiser';
+    surpriseBtn.onclick = () => surpriseMeAndOpen();
+    sortToolbar.appendChild(surpriseBtn);
+  }
 
   updateSortToolbarUI();
 }
@@ -2415,26 +2468,17 @@ function setupSortToolbar() {
 function surpriseMeAndOpen() {
   const options = getSmartSortOptions();
   const randomOption = options[Math.floor(Math.random() * options.length)];
-  smartSortStrategy = randomOption.id;
-  showSmartSortModal();
-  
-  // Select the random option in the modal
-  setTimeout(() => {
-    const radio = document.querySelector(`input[name="smart-sort-strategy"][value="${randomOption.id}"]`);
-    if (radio) {
-      radio.checked = true;
-      updateSmartSortPreview();
-    }
-    
-    // Update surprise button in modal to show chosen strategy
-    const modalSurpriseBtn = document.getElementById('surprise-me-btn');
-    if (modalSurpriseBtn) {
-      modalSurpriseBtn.innerHTML = `${randomOption.icon} ${randomOption.name}`;
-      setTimeout(() => {
-        modalSurpriseBtn.innerHTML = '🎲 Surprise Me';
-      }, 2000);
-    }
-  }, 100);
+  showSmartSortModal(randomOption.id);
+
+  const modalSurpriseBtn = document.getElementById('surprise-me-btn');
+  if (modalSurpriseBtn) {
+    modalSurpriseBtn.textContent = `${randomOption.icon} ${randomOption.name}`;
+    window.setTimeout(() => {
+      if (modalSurpriseBtn && !isSurpriseAnimating) {
+        modalSurpriseBtn.textContent = '🎲 Surprise Me';
+      }
+    }, 2000);
+  }
 }
 
 // Update track positions after an explicit save or drag-and-drop reorder
