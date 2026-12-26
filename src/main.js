@@ -10,7 +10,7 @@ import {
   enrichTracksWithAudioFeatures
 } from './utils/spotify.js';
 
-import { getCamelot } from './utils/camelot.js';
+import { getCamelot, parseCamelot } from './utils/camelot.js';
 import {
   camelot as sortByCamelotSorter,
   bpm as sortByBPMSorter,
@@ -1346,8 +1346,8 @@ function renderTracks(tracks) {
           </div>
           <p class="song-artist">${getArtistHTML(track)}</p>
           ${getTrackAlbumRowHTML(track)}
-          ${getTrackMetadataHTML(track)}
         </div>
+        ${getTrackMetadataHTML(track)}
         <div class="comment-container" id="comment-container-${track.id}">
           <!-- Injecté dynamiquement -->
         </div>
@@ -1948,40 +1948,44 @@ function getTrackAlbumRowHTML(track) {
  * @returns {string} HTML for metadata badges
  */
 function getTrackMetadataHTML(track) {
-  const camelot = track.camelot ? String(track.camelot).trim() : null;
+  const parsedCamelot = parseCamelot(track.camelot);
   const bpm = typeof track.bpm === 'number' && Number.isFinite(track.bpm) && track.bpm > 0 ? track.bpm : null;
   const energy =
     typeof track.energy === 'number' && Number.isFinite(track.energy) && track.energy >= 0 && track.energy <= 1
       ? track.energy
       : null;
-  
-  const badges = [];
-  
-  // Camelot badge
-  if (camelot) {
-    const safeCamelot = escapeHTML(camelot);
-    const camelotLetter = camelot.slice(-1);
-    const isMinor = camelotLetter === 'A';
-    const title = `Clé Camelot: ${safeCamelot} (${isMinor ? 'mineur' : 'majeur'})`;
-    badges.push(`<span class="metadata-badge camelot-badge" title="${title}">${safeCamelot}</span>`);
+
+  const hasAny = Boolean(parsedCamelot || bpm !== null || energy !== null);
+
+  let camelotBadge;
+  if (parsedCamelot) {
+    const safeCamelot = escapeHTML(parsedCamelot.code);
+    const modeLabel = parsedCamelot.letter === 'A' ? 'mineur' : 'majeur';
+    const title = `Clé Camelot : ${safeCamelot} (${modeLabel})`;
+    camelotBadge = `<span class="metadata-badge camelot-badge" data-camelot-num="${parsedCamelot.number}" data-camelot-mode="${parsedCamelot.letter}" title="${title}">${safeCamelot}</span>`;
+  } else {
+    camelotBadge = `<span class="metadata-badge metadata-placeholder camelot-badge" aria-hidden="true">—</span>`;
   }
-  
-  // BPM badge
-  if (bpm) {
+
+  let bpmBadge;
+  if (bpm !== null) {
     const bpmRounded = Math.round(bpm);
-    badges.push(`<span class="metadata-badge bpm-badge" title="BPM: ${bpmRounded}">${bpmRounded}</span>`);
+    bpmBadge = `<span class="metadata-badge bpm-badge" title="Tempo : ${bpmRounded} BPM">${bpmRounded}<span class="badge-unit">bpm</span></span>`;
+  } else {
+    bpmBadge = `<span class="metadata-badge metadata-placeholder bpm-badge" aria-hidden="true">—</span>`;
   }
-  
-  // Energy badge (show as percentage)
+
+  let energyBadge;
   if (energy !== null) {
     const energyPercent = Math.round(energy * 100);
-    const energyTitle = `Énergie: ${energyPercent}%`;
-    badges.push(`<span class="metadata-badge energy-badge" title="${energyTitle}">${energyPercent}%</span>`);
+    const level = energy < 0.4 ? 'low' : energy < 0.7 ? 'mid' : 'high';
+    const levelLabel = level === 'low' ? 'calme' : level === 'mid' ? 'modérée' : 'intense';
+    energyBadge = `<span class="metadata-badge energy-badge" data-energy-level="${level}" title="Énergie : ${energyPercent}% (${levelLabel})">${energyPercent}%</span>`;
+  } else {
+    energyBadge = `<span class="metadata-badge metadata-placeholder energy-badge" aria-hidden="true">—</span>`;
   }
-  
-  if (badges.length === 0) return '';
-  
-  return `<div class="track-metadata-badges">${badges.join('')}</div>`;
+
+  return `<div class="track-metadata-badges${hasAny ? '' : ' is-empty'}">${camelotBadge}${bpmBadge}${energyBadge}</div>`;
 }
 
 // Sort toolbar state

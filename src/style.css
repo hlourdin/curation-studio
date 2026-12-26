@@ -875,31 +875,50 @@ button {
   border-color: var(--signal);
 }
 
-/* Metadata Badges (Lookbook ink/paper/vermilion tokens, WCAG AA >= 4.5:1) */
+/* Metadata Badges — 12-color Camelot Wheel + 3-level Energy heat (WCAG AA >= 5:1) */
 .track-metadata-badges {
   display: flex;
+  align-items: center;
   gap: 0.35rem;
-  margin-top: 0.5rem;
+  margin-top: 0.55rem;
   flex-wrap: wrap;
 }
 
+.track-metadata-badges.is-empty {
+  display: none;
+}
+
 .metadata-badge {
-  display: inline-block;
-  padding: 0.18rem 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.45rem;
   font-family: var(--font-mono);
   font-size: 0.625rem;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   border: 1px solid var(--rule);
   border-radius: 0;
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.camelot-badge {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
+.metadata-placeholder {
+  display: none;
+  color: var(--ink-faint);
+  background: transparent;
+  border-color: transparent;
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.badge-unit {
+  font-size: 0.5rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  opacity: 0.68;
+  margin-left: 0.16rem;
 }
 
 .bpm-badge {
@@ -908,11 +927,58 @@ button {
   border-color: var(--rule-strong);
 }
 
-.energy-badge {
-  background: transparent;
-  color: var(--signal);
-  border-color: var(--signal);
+/* Camelot Wheel — 12 print-ink tones (cool 1..4 -> warm 5..9 -> deep 10..12) */
+.camelot-badge:not(.metadata-placeholder) {
+  color: var(--camelot-fg, var(--ink));
+  background: var(--camelot-bg, var(--paper-raised));
+  border-color: color-mix(in srgb, var(--camelot-fg, var(--ink)) 38%, transparent);
 }
+
+.camelot-badge[data-camelot-mode="B"] {
+  border-left-width: 3px;
+  border-left-color: var(--camelot-fg, var(--ink));
+}
+
+.camelot-badge[data-camelot-num="1"]  { --camelot-fg: #0F5C5C; --camelot-bg: #DDF2F1; }
+.camelot-badge[data-camelot-num="2"]  { --camelot-fg: #0F614A; --camelot-bg: #DDF3EB; }
+.camelot-badge[data-camelot-num="3"]  { --camelot-fg: #1D6429; --camelot-bg: #E1F3E3; }
+.camelot-badge[data-camelot-num="4"]  { --camelot-fg: #4C5E0B; --camelot-bg: #EEF2D9; }
+.camelot-badge[data-camelot-num="5"]  { --camelot-fg: #7D4D00; --camelot-bg: #F9ECD6; }
+.camelot-badge[data-camelot-num="6"]  { --camelot-fg: #9A3B08; --camelot-bg: #FAE5D7; }
+.camelot-badge[data-camelot-num="7"]  { --camelot-fg: #A82414; --camelot-bg: #FADED9; }
+.camelot-badge[data-camelot-num="8"]  { --camelot-fg: #A31B45; --camelot-bg: #F9DCE5; }
+.camelot-badge[data-camelot-num="9"]  { --camelot-fg: #862078; --camelot-bg: #F5DEF2; }
+.camelot-badge[data-camelot-num="10"] { --camelot-fg: #5C2D91; --camelot-bg: #ECE2F8; }
+.camelot-badge[data-camelot-num="11"] { --camelot-fg: #2C409A; --camelot-bg: #E1E7FA; }
+.camelot-badge[data-camelot-num="12"] { --camelot-fg: #0F548C; --camelot-bg: #DDECF8; }
+
+[data-theme="dark"] .camelot-badge[data-camelot-num="1"]  { --camelot-fg: #7EE8E5; --camelot-bg: #153335; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="2"]  { --camelot-fg: #7CE5C2; --camelot-bg: #143329; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="3"]  { --camelot-fg: #8EE399; --camelot-bg: #18341D; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="4"]  { --camelot-fg: #C9E06B; --camelot-bg: #2A3114; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="5"]  { --camelot-fg: #F4C46B; --camelot-bg: #372912; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="6"]  { --camelot-fg: #FFA26B; --camelot-bg: #3A2113; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="7"]  { --camelot-fg: #FF8575; --camelot-bg: #3D1B17; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="8"]  { --camelot-fg: #FF85AB; --camelot-bg: #3B1825; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="9"]  { --camelot-fg: #EC8EE0; --camelot-bg: #341932; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="10"] { --camelot-fg: #C59EFF; --camelot-bg: #291C3B; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="11"] { --camelot-fg: #96AEFF; --camelot-bg: #1B2340; }
+[data-theme="dark"] .camelot-badge[data-camelot-num="12"] { --camelot-fg: #7CC4FA; --camelot-bg: #152B3D; }
+
+/* Energy — 3 heat levels (low = cool slate, mid = warm amber, high = vermilion) */
+.energy-badge:not(.metadata-placeholder) {
+  color: var(--energy-fg, var(--signal));
+  background: var(--energy-bg, transparent);
+  border-color: color-mix(in srgb, var(--energy-fg, var(--signal)) 38%, transparent);
+}
+
+.energy-badge[data-energy-level="low"]  { --energy-fg: #26547C; --energy-bg: #E3ECF4; }
+.energy-badge[data-energy-level="mid"]  { --energy-fg: #7C4B00; --energy-bg: #F7EBD5; }
+.energy-badge[data-energy-level="high"] { --energy-fg: #B4290F; --energy-bg: #FBE0DA; }
+
+[data-theme="dark"] .energy-badge[data-energy-level="low"]  { --energy-fg: #8EC5F0; --energy-bg: #192A38; }
+[data-theme="dark"] .energy-badge[data-energy-level="mid"]  { --energy-fg: #F2C166; --energy-bg: #352813; }
+[data-theme="dark"] .energy-badge[data-energy-level="high"] { --energy-fg: #FF7A63; --energy-bg: #3D1C16; }
 
 /* Drag and Drop Styles */
 .track-drag-handle {
@@ -1290,11 +1356,25 @@ button {
 
 .tracks-grid.list-view .song-card-inner {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-columns: 56px minmax(0, 1.15fr) auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(0.85rem, 2vw, 1.5rem);
   padding-block: 0.7rem;
   transition: padding-left 0.3s var(--ease), background-color 0.3s var(--ease);
+}
+
+.tracks-grid.list-view .track-metadata-badges,
+.tracks-grid.list-view .track-metadata-badges.is-empty {
+  display: grid;
+  grid-template-columns: 2.8rem 4.6rem 3.2rem;
+  gap: 0.35rem;
+  margin-top: 0;
+  align-items: center;
+  flex: none;
+}
+
+.tracks-grid.list-view .metadata-placeholder {
+  display: inline-flex;
 }
 
 .tracks-grid.list-view .song-card:hover .song-card-inner {
@@ -2089,6 +2169,18 @@ button {
 
   .tracks-grid.list-view .song-card-inner {
     grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .tracks-grid.list-view .track-metadata-badges,
+  .tracks-grid.list-view .track-metadata-badges.is-empty {
+    grid-column: 2;
+    margin-top: 0.4rem;
+    justify-content: start;
+    width: fit-content;
+  }
+
+  .tracks-grid.list-view .track-metadata-badges.is-empty {
+    display: none;
   }
 
   .tracks-grid.list-view .comment-container {
