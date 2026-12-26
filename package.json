@@ -14,6 +14,7 @@
     "migrate:v1": "node scripts/migrate-v1.js",
     "backup:export": "node scripts/export-backup.js",
     "backup:restore": "node scripts/restore-backup.js",
+    "backfill:audio": "node scripts/backfill-audio-features.js",
     "test": "node --test"
   },
   "devDependencies": {

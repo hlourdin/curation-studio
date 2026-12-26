@@ -294,6 +294,14 @@ async function setupApp() {
     autoSyncBtn.onclick = () => toggleActivePlaylistAutoSync();
     autoSyncBtn.classList.toggle('hidden', !isSupabaseConfigured);
   }
+  const enrichAudioBtn = document.getElementById('enrich-audio-btn');
+  if (enrichAudioBtn) {
+    enrichAudioBtn.onclick = () => enrichActivePlaylistAudioInteractive();
+  }
+  const backfillAllAudioBtn = document.getElementById('backfill-all-audio-btn');
+  if (backfillAllAudioBtn) {
+    backfillAllAudioBtn.onclick = () => backfillAllPlaylistsAudioInteractive();
+  }
   if (spotifyConnectBtn) {
     spotifyConnectBtn.onclick = () => redirectToSpotifyAuth();
     updateSpotifyConnectionButton();
@@ -645,11 +653,12 @@ async function handleImport() {
     const token = await requireSpotifyToken();
     if (!token) return;
 
-    const playlistData = await fetchSpotifyPlaylist(playlistId, token);
+    const authToken = await getStudioAccessToken();
+    const playlistData = await fetchSpotifyPlaylist(playlistId, token, { authToken });
 
-    // Add Camelot code to each track
+    // Add Camelot code to each track if key/mode are available
     playlistData.tracks.forEach(track => {
-      if (track.key !== undefined && track.mode !== undefined) {
+      if (!track.camelot && typeof track.key === 'number' && typeof track.mode === 'number') {
         track.camelot = getCamelot(track.key, track.mode);
       }
     });
@@ -749,12 +758,13 @@ async function handleReimport() {
     const activeToken = await requireSpotifyToken();
     if (!activeToken) return;
 
-    const playlistData = await fetchSpotifyPlaylist(playlistId, activeToken);
+    const authToken = await getStudioAccessToken();
+    const playlistData = await fetchSpotifyPlaylist(playlistId, activeToken, { authToken });
     const slug = activePlaylistSlug;
 
-    // Add Camelot code to each track
+    // Add Camelot code to each track if key/mode are available
     playlistData.tracks.forEach(track => {
-      if (track.key !== undefined && track.mode !== undefined) {
+      if (!track.camelot && typeof track.key === 'number' && typeof track.mode === 'number') {
         track.camelot = getCamelot(track.key, track.mode);
       }
     });
@@ -884,49 +894,241 @@ function loadPlaylist(slug) {
   void enrichActivePlaylistTrackMetadata(slug);
 }
 
-async function enrichActivePlaylistTrackMetadata(slug) {
-  if (slug !== activePlaylistSlug) return;
-  const token = await getValidAccessToken();
-  if (!token) return;
+const inFlightMetadataEnrichment = new Set();
 
+async function getStudioAccessToken() {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const {
+    data: { session }
+  } = await supabase.auth.getSession();
+  return session?.access_token || null;
+}
+
+async function enrichActivePlaylistTrackMetadata(slug) {
+  if (slug !== activePlaylistSlug || inFlightMetadataEnrichment.has(slug)) return;
   const playlist = playlists[slug];
   const tracks = playlist?.tracks;
   if (!Array.isArray(tracks) || tracks.length === 0) return;
 
+  inFlightMetadataEnrichment.add(slug);
+  let changed = false;
+
   try {
-    const changed = await enrichTracksMetadata(tracks, token);
-    if (!changed || slug !== activePlaylistSlug) return;
+    const token = await getValidAccessToken();
+    if (token) {
+      try {
+        const yearLabelChanged = await enrichTracksMetadata(tracks, token);
+        if (yearLabelChanged) changed = true;
+      } catch (err) {
+        console.warn('Enrichissement année / label :', err);
+      }
+    }
+
+    try {
+      const authToken = await getStudioAccessToken();
+      const audioResult = await enrichTracksWithAudioFeatures(tracks, { authToken });
+      if (audioResult.updated) changed = true;
+      if (audioResult.failedBatches > 0) {
+        console.warn('Enrichissement audio partiel (ReccoBeats) :', audioResult.errors);
+      }
+    } catch (err) {
+      console.warn('Enrichissement audio (ReccoBeats) :', err);
+    }
+
+    if (!changed) return;
     savePlaylistsData();
     if (isSupabaseConfigured) {
       try {
         await saveTracksMetadata(tracks);
       } catch (persistErr) {
-        console.warn('Persistance année / label :', persistErr);
+        console.warn('Persistance métadonnées morceaux :', persistErr);
       }
     }
-    renderTracks(tracks);
-  } catch (err) {
-    console.warn('Enrichissement année / label :', err);
+    if (slug === activePlaylistSlug) {
+      renderTracks(tracks);
+    }
+  } finally {
+    inFlightMetadataEnrichment.delete(slug);
   }
 }
 
-/** Avant publication : complète année/label via Spotify et les enregistre en base. */
+/** Enrichit manuellement la playlist active via ReccoBeats avec retour utilisateur. */
+async function enrichActivePlaylistAudioInteractive() {
+  if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
+  const playlist = playlists[activePlaylistSlug];
+  const tracks = playlist.tracks || [];
+  if (tracks.length === 0) return;
+
+  const btn = document.getElementById('enrich-audio-btn');
+  const label = btn?.querySelector('span');
+  const originalLabel = label ? label.textContent : '';
+
+  try {
+    if (btn) btn.disabled = true;
+    if (label) label.textContent = 'Analyse en cours…';
+
+    const authToken = await getStudioAccessToken();
+    const result = await enrichTracksWithAudioFeatures(tracks, { authToken });
+
+    if (result.updated) {
+      savePlaylistsData();
+      if (isSupabaseConfigured) {
+        await saveTracksMetadata(tracks);
+      }
+      renderTracks(tracks);
+    }
+
+    if (result.requested === 0 && !result.updated) {
+      showNotificationModal({
+        title: 'Métadonnées audio à jour',
+        message: `Tous les morceaux de <strong>${escapeHTML(playlist.name)}</strong> disposent déjà de leurs données BPM / Camelot / Énergie.`,
+        showPreviewBtn: false
+      });
+      return;
+    }
+
+    const unmatched = Math.max(0, result.requested - result.matched);
+    const details = [];
+    details.push(`<strong>${result.updatedCount}</strong> morceau(x) mis à jour sur <strong>${result.requested || result.updatedCount}</strong> analysé(s) via ReccoBeats.`);
+    if (unmatched > 0) {
+      details.push(`${unmatched} morceau(x) non référencé(s) dans ReccoBeats.`);
+    }
+    if (result.failedBatches > 0) {
+      details.push(`Attention : ${result.failedBatches} lot(s) ont échoué (${escapeHTML(result.errors.join(', '))}).`);
+    }
+
+    showNotificationModal({
+      title: 'Métadonnées audio mises à jour',
+      message: details.join('<br><br>'),
+      showPreviewBtn: false
+    });
+  } catch (err) {
+    console.error('Enrichissement audio :', err);
+    showNotificationModal({
+      title: 'Enrichissement audio impossible',
+      message: `Impossible de récupérer les données BPM / Camelot via ReccoBeats (${escapeHTML(err.message || 'AUDIO_FEATURES_FAILED')}).`,
+      showPreviewBtn: false
+    });
+  } finally {
+    if (btn) btn.disabled = false;
+    if (label) label.textContent = originalLabel || 'Actualiser BPM / Camelot';
+  }
+}
+
+/** Met à jour BPM / Camelot / Énergie sur toutes les playlists existantes. */
+async function backfillAllPlaylistsAudioInteractive() {
+  const slugs = getSortedPlaylistSlugs(playlists);
+  if (slugs.length === 0) return;
+
+  const btn = document.getElementById('backfill-all-audio-btn');
+  const label = btn?.querySelector('.backfill-audio-btn-label');
+  const originalLabel = label ? label.textContent : '';
+
+  let totalRequested = 0;
+  let totalMatched = 0;
+  let totalUpdated = 0;
+  let playlistsUpdated = 0;
+  const failures = [];
+
+  try {
+    if (btn) btn.disabled = true;
+    const authToken = await getStudioAccessToken();
+
+    for (let i = 0; i < slugs.length; i += 1) {
+      const slug = slugs[i];
+      const playlist = playlists[slug];
+      const tracks = playlist?.tracks || [];
+      if (label) label.textContent = `Enrichissement ${i + 1}/${slugs.length}…`;
+      if (tracks.length === 0) continue;
+
+      try {
+        const result = await enrichTracksWithAudioFeatures(tracks, { authToken });
+        totalRequested += result.requested;
+        totalMatched += result.matched;
+        totalUpdated += result.updatedCount;
+        if (result.updated) {
+          playlistsUpdated += 1;
+          if (isSupabaseConfigured) {
+            await saveTracksMetadata(tracks);
+          }
+        }
+        if (result.failedBatches > 0) {
+          failures.push(`${playlist.name} (${result.errors.join(', ')})`);
+        }
+      } catch (err) {
+        failures.push(`${playlist.name} (${err.message || 'erreur'})`);
+      }
+    }
+
+    savePlaylistsData();
+    if (activePlaylistSlug && playlists[activePlaylistSlug]) {
+      renderTracks(playlists[activePlaylistSlug].tracks || []);
+    }
+
+    const lines = [
+      `<strong>${slugs.length}</strong> playlist(s) parcourue(s) — <strong>${totalUpdated}</strong> morceau(x) enrichi(s) dans <strong>${playlistsUpdated}</strong> playlist(s).`
+    ];
+    if (totalRequested === 0 && totalUpdated === 0 && failures.length === 0) {
+      lines.push('Toutes les playlists existantes étaient déjà à jour.');
+    } else if (totalRequested > totalMatched) {
+      lines.push(`${totalRequested - totalMatched} morceau(x) non référencé(s) sur ReccoBeats.`);
+    }
+    if (failures.length > 0) {
+      lines.push(`Erreurs partielles : ${escapeHTML(failures.join(' ; '))}`);
+    }
+
+    showNotificationModal({
+      title: 'Mise à jour BPM / Camelot terminée',
+      message: lines.join('<br><br>'),
+      showPreviewBtn: false
+    });
+  } catch (err) {
+    console.error('Backfill audio global :', err);
+    showNotificationModal({
+      title: 'Mise à jour audio interrompue',
+      message: `Erreur lors de la mise à jour globale : ${escapeHTML(err.message || 'AUDIO_FEATURES_FAILED')}.`,
+      showPreviewBtn: false
+    });
+  } finally {
+    if (btn) btn.disabled = false;
+    if (label) label.textContent = originalLabel || 'Enrichir BPM / Camelot (toutes)';
+  }
+}
+
+/** Avant publication : complète année/label (Spotify) et audio (ReccoBeats) en base. */
 async function enrichAndPersistAllTrackMetadata() {
-  const token = await getValidAccessToken();
-  if (!token) {
+  const spotifyToken = await getValidAccessToken();
+  const authToken = await getStudioAccessToken();
+  if (!spotifyToken) {
     console.warn('Publication sans Spotify : année / label non enrichis.');
-    return;
   }
 
   for (const playlist of Object.values(playlists)) {
     const tracks = playlist?.tracks;
     if (!Array.isArray(tracks) || tracks.length === 0) continue;
+    let changed = false;
+
+    if (spotifyToken) {
+      try {
+        if (await enrichTracksMetadata(tracks, spotifyToken)) changed = true;
+      } catch (err) {
+        console.warn('Enrichissement année / label publication :', err);
+      }
+    }
+
     try {
-      const changed = await enrichTracksMetadata(tracks, token);
-      if (!changed) continue;
-      await saveTracksMetadata(tracks);
+      const audioResult = await enrichTracksWithAudioFeatures(tracks, { authToken });
+      if (audioResult.updated) changed = true;
     } catch (err) {
-      console.warn('Enrichissement publication :', err);
+      console.warn('Enrichissement audio publication :', err);
+    }
+
+    if (changed) {
+      try {
+        await saveTracksMetadata(tracks);
+      } catch (err) {
+        console.warn('Persistance métadonnées publication :', err);
+      }
     }
   }
   savePlaylistsData();
@@ -1728,19 +1930,22 @@ function getTrackAlbumRowHTML(track) {
  * @returns {string} HTML for metadata badges
  */
 function getTrackMetadataHTML(track) {
-  const camelot = track.camelot || null;
-  const bpm = track.bpm || null;
-  const energy = track.energy || null;
+  const camelot = track.camelot ? String(track.camelot).trim() : null;
+  const bpm = typeof track.bpm === 'number' && Number.isFinite(track.bpm) && track.bpm > 0 ? track.bpm : null;
+  const energy =
+    typeof track.energy === 'number' && Number.isFinite(track.energy) && track.energy >= 0 && track.energy <= 1
+      ? track.energy
+      : null;
   
   const badges = [];
   
   // Camelot badge
   if (camelot) {
-    const camelotNumber = camelot.slice(0, -1);
+    const safeCamelot = escapeHTML(camelot);
     const camelotLetter = camelot.slice(-1);
     const isMinor = camelotLetter === 'A';
-    const title = `Clé Camelot: ${camelot} (${isMinor ? 'mineur' : 'majeur'})`;
-    badges.push(`<span class="metadata-badge camelot-badge" title="${title}">${camelot}</span>`);
+    const title = `Clé Camelot: ${safeCamelot} (${isMinor ? 'mineur' : 'majeur'})`;
+    badges.push(`<span class="metadata-badge camelot-badge" title="${title}">${safeCamelot}</span>`);
   }
   
   // BPM badge
@@ -1750,7 +1955,7 @@ function getTrackMetadataHTML(track) {
   }
   
   // Energy badge (show as percentage)
-  if (energy !== null && energy !== undefined) {
+  if (energy !== null) {
     const energyPercent = Math.round(energy * 100);
     const energyTitle = `Énergie: ${energyPercent}%`;
     badges.push(`<span class="metadata-badge energy-badge" title="${energyTitle}">${energyPercent}%</span>`);

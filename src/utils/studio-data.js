@@ -32,6 +32,11 @@ function playlistFromRow(row) {
       album: item.album,
       year: item.release_year || '',
       label: item.record_label || '',
+      bpm: item.bpm !== null && item.bpm !== undefined ? Number(item.bpm) : null,
+      key: item.musical_key !== null && item.musical_key !== undefined ? Number(item.musical_key) : null,
+      mode: item.musical_mode !== null && item.musical_mode !== undefined ? Number(item.musical_mode) : null,
+      camelot: item.camelot || '',
+      energy: item.energy !== null && item.energy !== undefined ? Number(item.energy) : null,
       image: item.image_url,
       url: item.spotify_url,
       previewUrl: item.preview_url,
@@ -196,16 +201,44 @@ export async function createPublicRelease() {
   return Array.isArray(data) ? data[0] : data;
 }
 
-/** Persists year/label enriched from Spotify onto playlist_items. */
+/** Persists enriched track metadata (year/label and audio features) onto playlist_items. */
 export async function saveTracksMetadata(tracks) {
   const client = requireClient();
   const items = (tracks || [])
-    .filter((track) => track?._dbId && (track.year || track.label))
-    .map((track) => ({
-      id: track._dbId,
-      year: String(track.year || '').trim(),
-      label: String(track.label || '').trim()
-    }));
+    .filter((track) => {
+      if (!track?._dbId) return false;
+      const hasYearOrLabel = Boolean(String(track.year || '').trim() || String(track.label || '').trim());
+      const hasAudio =
+        (typeof track.bpm === 'number' && Number.isFinite(track.bpm) && track.bpm > 0) ||
+        (typeof track.key === 'number' && Number.isInteger(track.key) && track.key >= 0 && track.key <= 11) ||
+        track.mode === 0 ||
+        track.mode === 1 ||
+        Boolean(String(track.camelot || '').trim()) ||
+        (typeof track.energy === 'number' && Number.isFinite(track.energy) && track.energy >= 0 && track.energy <= 1);
+      return hasYearOrLabel || hasAudio;
+    })
+    .map((track) => {
+      const item = { id: track._dbId };
+      const year = String(track.year || '').trim();
+      const label = String(track.label || '').trim();
+      const camelot = String(track.camelot || '').trim();
+      if (year) item.year = year;
+      if (label) item.label = label;
+      if (typeof track.bpm === 'number' && Number.isFinite(track.bpm) && track.bpm > 0) {
+        item.bpm = track.bpm;
+      }
+      if (typeof track.key === 'number' && Number.isInteger(track.key) && track.key >= 0 && track.key <= 11) {
+        item.key = track.key;
+      }
+      if (track.mode === 0 || track.mode === 1) {
+        item.mode = track.mode;
+      }
+      if (camelot) item.camelot = camelot;
+      if (typeof track.energy === 'number' && Number.isFinite(track.energy) && track.energy >= 0 && track.energy <= 1) {
+        item.energy = track.energy;
+      }
+      return item;
+    });
   if (items.length === 0) return 0;
 
   const { data, error } = await client.rpc('save_playlist_items_metadata', { items });

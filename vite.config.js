@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { buildStaticSite } from './scripts/export-site.js';
+import { fetchReccoBeatsAudioFeatures, sanitizeTrackIds } from './api/_lib/audio-features.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,11 +102,57 @@ function exportSiteApiPlugin() {
   };
 }
 
+function audioFeaturesApiPlugin() {
+  return {
+    name: 'audio-features-api',
+    configureServer(server) {
+      server.middlewares.use('/api/audio-features', (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Allow', 'POST');
+          res.end(JSON.stringify({ error: 'METHOD_NOT_ALLOWED' }));
+          return;
+        }
+        let body = '';
+        req.on('data', chunk => { body += chunk.toString(); });
+        req.on('end', async () => {
+          try {
+            const parsed = JSON.parse(body || '{}');
+            if (!Array.isArray(parsed.trackIds)) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'INVALID_TRACK_IDS' }));
+              return;
+            }
+            const trackIds = sanitizeTrackIds(parsed.trackIds);
+            const result = await fetchReccoBeatsAudioFeatures(trackIds);
+            res.statusCode =
+              result.requested > 0 && result.matched === 0 && result.failedBatches > 0 ? 502 : 200;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(
+              JSON.stringify(
+                res.statusCode === 502
+                  ? { error: result.errors[0] || 'AUDIO_FEATURES_UPSTREAM_FAILED', ...result }
+                  : result
+              )
+            );
+          } catch (e) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: e.message || 'INTERNAL_ERROR' }));
+          }
+        });
+      });
+    }
+  };
+}
+
 export default defineConfig({
   plugins: [
     basicSsl(),
     serveStaticSitePlugin(),
-    exportSiteApiPlugin()
+    exportSiteApiPlugin(),
+    audioFeaturesApiPlugin()
   ],
   server: {
     host: '127.0.0.1',

@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import { recordActivity } from '../_lib/activity.js';
+import {
+  applyAudioFeaturesToTracks,
+  fetchReccoBeatsAudioFeatures
+} from '../_lib/audio-features.js';
 import { decryptToken, encryptToken } from '../_lib/token-crypto.js';
 import { fetchCompleteSpotifyPlaylist, refreshSpotifyAccessToken } from '../_lib/spotify.js';
 import { getServiceClient, sendError } from '../_lib/supabase.js';
@@ -88,6 +92,34 @@ export default async function handler(req, res) {
         );
         payload.slug = playlist.slug;
         payload.order = playlist.display_order;
+
+        // Enrich only tracks not yet populated in DB so cron stays light on ReccoBeats.
+        try {
+          const { data: existingItems } = await supabase
+            .from('playlist_items')
+            .select('spotify_track_id, bpm, camelot, energy')
+            .eq('playlist_id', playlist.id);
+          const alreadyEnriched = new Set(
+            (existingItems || [])
+              .filter(
+                item =>
+                  item.spotify_track_id &&
+                  item.bpm !== null &&
+                  item.camelot &&
+                  item.energy !== null
+              )
+              .map(item => item.spotify_track_id)
+          );
+          const missingIds = payload.tracks
+            .map(track => track.id)
+            .filter(id => id && !alreadyEnriched.has(id));
+          if (missingIds.length > 0) {
+            const audioResult = await fetchReccoBeatsAudioFeatures(missingIds);
+            applyAudioFeaturesToTracks(payload.tracks, audioResult.features);
+          }
+        } catch (audioError) {
+          console.warn('Cron audio-features enrichment skipped:', audioError);
+        }
 
         const { error: syncError } = await supabase.rpc(
           'sync_spotify_playlist_as_owner',

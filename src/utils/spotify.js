@@ -1,3 +1,5 @@
+import { getCamelot } from './camelot.js';
+
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || 'c02cddea8b654e68b14633346c93cc78';
 const REDIRECT_URI = import.meta.env.VITE_SPOTIFY_REDIRECT_URI || window.location.origin;
 const SCOPES = 'playlist-read-private playlist-read-collaborative';
@@ -205,45 +207,65 @@ async function fetchAlbumLabels(albumIds, token) {
 }
 
 /**
- * Fetch audio features (key, mode, tempo, energy) for a batch of tracks
+ * Fetch audio features (key, mode, bpm, energy, camelot) via our server proxy
+ * backed by ReccoBeats (Spotify deprecated /v1/audio-features in Dev Mode).
  * @param {string[]} trackIds - Array of Spotify track IDs
- * @param {string} token - Spotify access token
- * @returns {Promise<Map<string, Object>>} Map of trackId -> {key, mode, tempo, energy}
+ * @param {{ authToken?: string|null, endpoint?: string }} [options]
+ * @returns {Promise<{ featuresMap: Map<string, Object>, requested: number, matched: number, failedBatches: number, errors: string[] }>}
  */
-async function fetchAudioFeatures(trackIds, token) {
+async function fetchAudioFeatures(trackIds, { authToken = null, endpoint = '/api/audio-features' } = {}) {
   const featuresMap = new Map();
-  const uniqueIds = [...new Set(trackIds.filter(Boolean))];
-  if (uniqueIds.length === 0) return featuresMap;
-
-  // Spotify API allows max 100 IDs per request
-  const concurrency = 100;
-  for (let i = 0; i < uniqueIds.length; i += concurrency) {
-    const chunk = uniqueIds.slice(i, i + concurrency);
-    const idsParam = chunk.join(',');
-    
-    const headers = { Authorization: `Bearer ${token}` };
-    const res = await fetch(`https://api.spotify.com/v1/audio-features?ids=${idsParam}`, { headers });
-    
-    if (res.ok) {
-      const data = await res.json();
-      const features = data.audio_features || [];
-      features.forEach((f) => {
-        if (f && f.id) {
-          featuresMap.set(f.id, {
-            key: f.key,
-            mode: f.mode,
-            tempo: f.tempo ? Math.round(f.tempo * 100) / 100 : null,
-            energy: f.energy
-          });
-        }
-      });
-    } else {
-      const errorBody = await res.text();
-      console.warn(`Failed to fetch audio features for tracks ${idsParam}: ${res.status} - ${errorBody}`);
-    }
+  const uniqueIds = [...new Set((trackIds || []).filter((id) => typeof id === 'string' && id.trim()))];
+  if (uniqueIds.length === 0) {
+    return { featuresMap, requested: 0, matched: 0, failedBatches: 0, errors: [] };
   }
 
-  return featuresMap;
+  const headers = { 'Content-Type': 'application/json' };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ trackIds: uniqueIds })
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.error || `AUDIO_FEATURES_HTTP_${res.status}`);
+  }
+
+  const entries = payload.features || {};
+  for (const [trackId, feature] of Object.entries(entries)) {
+    if (!feature) continue;
+    const key =
+      typeof feature.key === 'number' && Number.isInteger(feature.key) && feature.key >= 0 && feature.key <= 11
+        ? feature.key
+        : null;
+    const mode = feature.mode === 0 || feature.mode === 1 ? feature.mode : null;
+    const bpm =
+      typeof feature.bpm === 'number' && Number.isFinite(feature.bpm) && feature.bpm > 0
+        ? Math.round(feature.bpm * 100) / 100
+        : null;
+    const energy =
+      typeof feature.energy === 'number' && Number.isFinite(feature.energy) && feature.energy >= 0 && feature.energy <= 1
+        ? feature.energy
+        : null;
+    const camelot =
+      (typeof feature.camelot === 'string' && feature.camelot.trim()) ||
+      (key !== null && mode !== null ? getCamelot(key, mode) : null);
+
+    featuresMap.set(trackId, { key, mode, bpm, energy, camelot });
+  }
+
+  return {
+    featuresMap,
+    requested: payload.requested ?? uniqueIds.length,
+    matched: payload.matched ?? featuresMap.size,
+    failedBatches: payload.failedBatches ?? 0,
+    errors: Array.isArray(payload.errors) ? payload.errors : []
+  };
 }
 
 // Extraire l'ID de la playlist à partir d'une URL
@@ -254,7 +276,7 @@ export function extractPlaylistId(urlOrId) {
 }
 
 // Récupère les détails d'une playlist et paginer tous ses morceaux
-export async function fetchSpotifyPlaylist(playlistId, token) {
+export async function fetchSpotifyPlaylist(playlistId, token, { authToken = null } = {}) {
   const headers = {
     'Authorization': `Bearer ${token}`
   };
@@ -333,20 +355,12 @@ export async function fetchSpotifyPlaylist(playlistId, token) {
       };
     });
 
-  // Fetch audio features (key, mode, tempo, energy) for all tracks
-  const trackIds = formattedTracks.map(t => t.id).filter(Boolean);
-  const featuresMap = await fetchAudioFeatures(trackIds, token);
-  
-  // Add audio features to tracks
-  formattedTracks.forEach((track) => {
-    const features = featuresMap.get(track.id);
-    if (features) {
-      track.key = features.key;
-      track.mode = features.mode;
-      track.bpm = features.tempo;
-      track.energy = features.energy;
-    }
-  });
+  // Enrich audio features via ReccoBeats proxy (non-blocking if upstream fails)
+  try {
+    await enrichTracksWithAudioFeatures(formattedTracks, { authToken });
+  } catch (audioErr) {
+    console.warn('Enrichissement audio (ReccoBeats) indisponible lors de l’import :', audioErr);
+  }
 
   const labelMap = await fetchAlbumLabels(formattedTracks.map((track) => track.albumId), token);
   formattedTracks.forEach((track) => {
@@ -369,45 +383,117 @@ export async function fetchSpotifyPlaylist(playlistId, token) {
   };
 }
 
+function trackNeedsAudioEnrichment(track) {
+  if (!track?.id) return false;
+  const hasBpm = typeof track.bpm === 'number' && Number.isFinite(track.bpm) && track.bpm > 0;
+  const hasEnergy =
+    typeof track.energy === 'number' &&
+    Number.isFinite(track.energy) &&
+    track.energy >= 0 &&
+    track.energy <= 1;
+  const hasCamelot = typeof track.camelot === 'string' && track.camelot.trim() !== '';
+  return !hasBpm || !hasEnergy || !hasCamelot;
+}
+
 /**
- * Enrich existing tracks with audio features (key, mode, tempo, energy)
+ * Enrich existing tracks with audio features (key, mode, bpm, energy, camelot)
+ * via /api/audio-features (ReccoBeats). Only queries tracks missing data.
  * @param {Array} tracks - Array of track objects
- * @param {string} token - Spotify access token
- * @returns {Promise<boolean>} True if any track was updated
+ * @param {{ authToken?: string|null, endpoint?: string }} [options]
+ * @returns {Promise<{ updated: boolean, updatedCount: number, requested: number, matched: number, failedBatches: number, errors: string[] }>}
  */
-export async function enrichTracksWithAudioFeatures(tracks, token) {
-  if (!token || !Array.isArray(tracks) || tracks.length === 0) return false;
+export async function enrichTracksWithAudioFeatures(tracks, options = {}) {
+  const { authToken = null, endpoint = '/api/audio-features' } =
+    typeof options === 'string' ? { authToken: options } : options || {};
 
-  const trackIds = tracks.map(t => t.id).filter(Boolean);
-  if (trackIds.length === 0) return false;
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    return { updated: false, updatedCount: 0, requested: 0, matched: 0, failedBatches: 0, errors: [] };
+  }
 
-  const featuresMap = await fetchAudioFeatures(trackIds, token);
-  let updated = false;
+  let updatedCount = 0;
+  const updatedTrackSet = new Set();
 
+  // Derive Camelot locally first when key/mode are already stored.
   for (const track of tracks) {
-    const features = featuresMap.get(track.id);
-    if (features) {
-      // Only update if not already present
-      if (track.key === undefined || track.key === null) {
-        track.key = features.key;
-        updated = true;
-      }
-      if (track.mode === undefined || track.mode === null) {
-        track.mode = features.mode;
-        updated = true;
-      }
-      if (track.bpm === undefined || track.bpm === null) {
-        track.bpm = features.tempo;
-        updated = true;
-      }
-      if (track.energy === undefined || track.energy === null) {
-        track.energy = features.energy;
-        updated = true;
+    if (
+      track &&
+      !String(track.camelot || '').trim() &&
+      typeof track.key === 'number' &&
+      typeof track.mode === 'number'
+    ) {
+      const derived = getCamelot(track.key, track.mode);
+      if (derived) {
+        track.camelot = derived;
+        updatedTrackSet.add(track);
       }
     }
   }
 
-  return updated;
+  const targets = tracks.filter(trackNeedsAudioEnrichment);
+  if (targets.length === 0) {
+    updatedCount = updatedTrackSet.size;
+    return {
+      updated: updatedCount > 0,
+      updatedCount,
+      requested: 0,
+      matched: 0,
+      failedBatches: 0,
+      errors: []
+    };
+  }
+
+  const { featuresMap, requested, matched, failedBatches, errors } = await fetchAudioFeatures(
+    targets.map((t) => t.id),
+    { authToken, endpoint }
+  );
+
+  for (const track of targets) {
+    const features = featuresMap.get(track.id);
+    if (!features) continue;
+
+    let changed = false;
+    if ((track.key === undefined || track.key === null) && features.key !== null) {
+      track.key = features.key;
+      changed = true;
+    }
+    if ((track.mode === undefined || track.mode === null) && features.mode !== null) {
+      track.mode = features.mode;
+      changed = true;
+    }
+    if ((track.bpm === undefined || track.bpm === null) && features.bpm !== null) {
+      track.bpm = features.bpm;
+      changed = true;
+    }
+    if ((track.energy === undefined || track.energy === null) && features.energy !== null) {
+      track.energy = features.energy;
+      changed = true;
+    }
+    if (!String(track.camelot || '').trim()) {
+      const camelot =
+        features.camelot ||
+        (typeof track.key === 'number' && typeof track.mode === 'number'
+          ? getCamelot(track.key, track.mode)
+          : null);
+      if (camelot) {
+        track.camelot = camelot;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      updatedTrackSet.add(track);
+    }
+  }
+
+  updatedCount = updatedTrackSet.size;
+  return {
+    updated: updatedCount > 0,
+    updatedCount,
+    requested,
+    matched,
+    failedBatches,
+    errors
+  };
 }
 
 /** Complète année et label pour des morceaux déjà stockés (sans ré-import complet). */

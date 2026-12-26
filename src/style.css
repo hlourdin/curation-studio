@@ -860,6 +860,10 @@ button {
   transform: scale(0.8);
 }
 
+.sort-enrich-btn {
+  margin-left: auto;
+}
+
 /* Metadata Badges */
 .track-metadata-badges {
   display: flex;
