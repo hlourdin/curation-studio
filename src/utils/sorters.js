@@ -6,12 +6,12 @@
 
 import { parseCamelot } from './camelot.js';
 
-function getValidBpm(track) {
+export function getValidBpm(track) {
   const v = track?.bpm;
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 }
 
-function getValidEnergy(track) {
+export function getValidEnergy(track) {
   const v = track?.energy;
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
 }

@@ -850,6 +850,25 @@ button {
   line-height: 1;
 }
 
+/* Smart Sort button */
+#smart-sort-btn {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--signal);
+  font-weight: 600;
+}
+
+#smart-sort-btn:hover {
+  background: var(--signal-light);
+  color: var(--paper);
+  border-color: var(--signal-light);
+}
+
+#smart-sort-btn:active {
+  background: var(--signal-dark);
+  border-color: var(--signal-dark);
+}
+
 .sort-direction-btn {
   padding: 0.35rem 0.5rem;
   font-family: var(--font-mono);
@@ -2079,6 +2098,83 @@ button {
 .close-modal-btn:hover {
   color: var(--signal);
   border-color: var(--signal);
+}
+
+/* Smart Sort Modal */
+#smart-sort-modal {
+  z-index: 100;
+}
+
+.smart-sort-modal-content {
+  max-width: 700px;
+}
+
+.smart-sort-modal-content .modal-header {
+  margin-bottom: 1rem;
+}
+
+.smart-sort-options {
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  padding: 0.5rem;
+}
+
+.smart-sort-option {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease);
+}
+
+.smart-sort-option:hover {
+  background: var(--paper);
+}
+
+.smart-sort-option input[type="radio"] {
+  margin-right: 0.75rem;
+  accent-color: var(--signal);
+}
+
+.smart-sort-option input[type="radio"]:checked {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+
+.smart-sort-option strong {
+  color: var(--ink);
+}
+
+.smart-sort-option span {
+  font-size: 0.875rem;
+}
+
+#smart-sort-preview {
+  min-height: 150px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  padding: 1rem;
+  background: var(--paper-raised);
+}
+
+#smart-sort-preview svg {
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+}
+
+#smart-sort-preview div {
+  display: flex;
+  gap: 20px;
+  align-items: flex-end;
+  height: auto;
+  max-height: 200px;
+}
+
+#smart-sort-preview .visualization-preview {
+  flex: 1;
+  text-align: center;
 }
 
 .modal-subtitle {
