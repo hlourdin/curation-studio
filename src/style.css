@@ -2103,11 +2103,16 @@ button {
 /* Smart Sort Modal - Harmonized with Lookbook design */
 #smart-sort-modal {
   z-index: 100;
+  align-items: center;
+  justify-content: center;
 }
 
 #smart-sort-modal .modal {
   border: none;
   box-shadow: var(--lift);
+  margin: 0;
+  max-width: 720px;
+  width: 90vw;
 }
 
 #smart-sort-modal .modal-header {
