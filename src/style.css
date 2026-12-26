@@ -869,6 +869,25 @@ button {
   border-color: var(--signal-dark);
 }
 
+/* Surprise Me button in toolbar */
+.surprise-btn {
+  background: var(--paper-raised);
+  color: var(--ink);
+  border-color: var(--rule-strong);
+  margin-left: 0.25rem;
+}
+
+.surprise-btn:hover {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--signal);
+  transform: translateY(-1px);
+}
+
+.surprise-btn:active {
+  transform: translateY(0);
+}
+
 .sort-direction-btn {
   padding: 0.35rem 0.5rem;
   font-family: var(--font-mono);

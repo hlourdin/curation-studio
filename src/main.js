@@ -2396,7 +2396,45 @@ function setupSortToolbar() {
 
   sortToolbar.appendChild(smartSortBtn);
 
+  // Add Surprise Me button next to Smart Sort
+  const surpriseBtn = document.createElement('button');
+  surpriseBtn.id = 'surprise-me-toolbar-btn';
+  surpriseBtn.className = 'sort-btn surprise-btn';
+  surpriseBtn.innerHTML = '<span>🎲 Surprise</span>';
+  surpriseBtn.title = 'Choisir une stratégie au hasard et prévisualiser';
+  surpriseBtn.onclick = () => surpriseMeAndOpen();
+
+  sortToolbar.appendChild(surpriseBtn);
+
   updateSortToolbarUI();
+}
+
+/**
+ * Surprise Me from toolbar - Pick random strategy and open modal with it selected
+ */
+function surpriseMeAndOpen() {
+  const options = getSmartSortOptions();
+  const randomOption = options[Math.floor(Math.random() * options.length)];
+  smartSortStrategy = randomOption.id;
+  showSmartSortModal();
+  
+  // Select the random option in the modal
+  setTimeout(() => {
+    const radio = document.querySelector(`input[name="smart-sort-strategy"][value="${randomOption.id}"]`);
+    if (radio) {
+      radio.checked = true;
+      updateSmartSortPreview();
+    }
+    
+    // Update surprise button in modal to show chosen strategy
+    const modalSurpriseBtn = document.getElementById('surprise-me-btn');
+    if (modalSurpriseBtn) {
+      modalSurpriseBtn.innerHTML = `${randomOption.icon} ${randomOption.name}`;
+      setTimeout(() => {
+        modalSurpriseBtn.innerHTML = '🎲 Surprise Me';
+      }, 2000);
+    }
+  }, 100);
 }
 
 // Update track positions after an explicit save or drag-and-drop reorder
