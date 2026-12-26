@@ -32,13 +32,13 @@ const DEFAULT_COLOR = '#9ca3af';
 
 /**
  * Create SVG visualization of BPM and Energy curves
- * Improved design with smoother curves, better colors, and cleaner layout
+ * Simplified, clean design with clear labels and spacing
  * @param {Array} tracks - Array of track objects
  * @param {number} width - SVG width
  * @param {number} height - SVG height
  * @returns {string} - SVG HTML string
  */
-export function createCurveVisualization(tracks, width = 400, height = 200) {
+export function createCurveVisualization(tracks, width = 400, height = 240) {
   if (!tracks || tracks.length === 0) {
     return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
       <rect width="100%" height="100%" fill="var(--paper)" />
@@ -51,7 +51,6 @@ export function createCurveVisualization(tracks, width = 400, height = 200) {
   const energyColor = '#ef4444';
   const textColor = 'var(--ink-soft)';
   const gridColor = 'var(--rule)';
-  const axisColor = 'var(--ink-faint)';
 
   // Calculate data points
   const bpmValues = tracks.map(t => getValidBpm(t)).filter(v => v !== null);
@@ -67,8 +66,8 @@ export function createCurveVisualization(tracks, width = 400, height = 200) {
     </svg>`;
   }
 
-  // Padding and dimensions
-  const padding = { top: 20, right: 15, bottom: 25, left: 15 };
+  // Larger padding for better spacing
+  const padding = { top: 25, right: 20, bottom: 35, left: 20 };
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
 
@@ -81,15 +80,17 @@ export function createCurveVisualization(tracks, width = 400, height = 200) {
   const energyMax = hasEnergy ? Math.max(...energyValues) : 1;
   const energyRange = energyMax - energyMin || 1;
 
-  // Build BPM path
+  // Build BPM path - only if we have at least 2 points
   let bpmPath = '';
   let bpmCircles = '';
-  if (hasBpm) {
+  if (hasBpm && bpmValues.length >= 2) {
     const bpmCoords = tracks
       .map((t, i) => {
         const bpm = getValidBpm(t);
         if (bpm === null) return null;
+        // Spread points across the width with better spacing
         const x = padding.left + ((i / (tracks.length - 1)) * chartWidth);
+        // Normalize y to chart height
         const y = padding.top + ((1 - ((bpm - bpmMin) / bpmRange)) * chartHeight);
         return { x, y, bpm, track: t };
       })
@@ -106,21 +107,24 @@ export function createCurveVisualization(tracks, width = 400, height = 200) {
       if (bpmCoords.length > 1) {
         bpmPath += ` L ${bpmCoords[bpmCoords.length - 1].x} ${bpmCoords[bpmCoords.length - 1].y}`;
       }
-      bpmPath += `" fill="none" stroke="${bpmColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />`;
+      bpmPath += `" fill="none" stroke="${bpmColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />`;
     }
 
-    // Add circles for each point
-    bpmCoords.forEach(coord => {
+    // Add larger circles for each point with track number
+    bpmCoords.forEach((coord, i) => {
       const camelot = parseCamelot(coord.track.camelot);
       const fillColor = camelot ? CAMELOT_COLORS[camelot.code] || DEFAULT_COLOR : DEFAULT_COLOR;
-      bpmCircles += `<circle cx="${coord.x}" cy="${coord.y}" r="5" fill="${fillColor}" stroke="${bpmColor}" stroke-width="2" />`;
+      // Larger circles
+      bpmCircles += `<circle cx="${coord.x}" cy="${coord.y}" r="7" fill="${fillColor}" stroke="${bpmColor}" stroke-width="2" />`;
+      // Add track number below
+      bpmCircles += `<text x="${coord.x}" y="${coord.y + 20}" text-anchor="middle" fill="${textColor}" font-family="var(--font-mono)" font-size="9">${i + 1}</text>`;
     });
   }
 
-  // Build Energy path
+  // Build Energy path - only if we have at least 2 points
   let energyPath = '';
   let energySquares = '';
-  if (hasEnergy) {
+  if (hasEnergy && energyValues.length >= 2) {
     const energyCoords = tracks
       .map((t, i) => {
         const energy = getValidEnergy(t);
@@ -141,61 +145,61 @@ export function createCurveVisualization(tracks, width = 400, height = 200) {
       if (energyCoords.length > 1) {
         energyPath += ` L ${energyCoords[energyCoords.length - 1].x} ${energyCoords[energyCoords.length - 1].y}`;
       }
-      energyPath += `" fill="none" stroke="${energyColor}" stroke-width="2.5" stroke-dasharray="6,3" stroke-linecap="round" stroke-linejoin="round" />`;
+      energyPath += `" fill="none" stroke="${energyColor}" stroke-width="3" stroke-dasharray="8,4" stroke-linecap="round" stroke-linejoin="round" />`;
     }
 
-    // Add squares for each point
-    energyCoords.forEach(coord => {
-      energySquares += `<rect x="${coord.x - 4}" y="${coord.y - 4}" width="8" height="8" fill="${energyColor}" opacity="0.6" rx="1" />`;
+    // Add larger squares for each point
+    energyCoords.forEach((coord, i) => {
+      // Semi-transparent squares
+      energySquares += `<rect x="${coord.x - 5}" y="${coord.y - 5}" width="10" height="10" fill="${energyColor}" opacity="0.5" rx="1" />`;
+      // Add track number above
+      energySquares += `<text x="${coord.x}" y="${coord.y - 18}" text-anchor="middle" fill="${energyColor}" font-family="var(--font-mono)" font-size="9">${i + 1}</text>`;
     });
   }
 
-  // Generate grid lines (simplified)
+  // Simplified grid - only main lines
   let gridLines = '';
   
-  // Horizontal grid lines
+  // BPM grid lines (left axis) - only 3 lines
   if (hasBpm) {
-    const gridCount = 5;
-    for (let i = 0; i <= gridCount; i++) {
-      const bpm = bpmMin + (i / gridCount) * bpmRange;
-      const y = padding.top + ((1 - (i / gridCount)) * chartHeight);
+    const gridValues = [bpmMin, Math.round((bpmMin + bpmMax) / 2), bpmMax];
+    gridValues.forEach(bpm => {
+      const y = padding.top + ((1 - ((bpm - bpmMin) / bpmRange)) * chartHeight);
       if (y >= padding.top && y <= padding.top + chartHeight) {
         gridLines += `<line x1="${padding.left}" y1="${y}" x2="${padding.left + chartWidth}" y2="${y}" stroke="${gridColor}" stroke-width="1" />`;
-        if (i % 2 === 0) {
-          gridLines += `<text x="${padding.left - 6}" y="${y + 3}" text-anchor="end" fill="${textColor}" font-family="var(--font-mono)" font-size="10">${Math.round(bpm)}</text>`;
-        }
+        gridLines += `<text x="${padding.left - 8}" y="${y + 4}" text-anchor="end" fill="${textColor}" font-family="var(--font-mono)" font-size="10">${Math.round(bpm)}</text>`;
       }
-    }
+    });
   }
 
-  // Energy grid (right side)
+  // Energy grid lines (right axis) - only 3 lines
   if (hasEnergy) {
-    for (let i = 0; i <= 5; i++) {
-      const energy = energyMin + (i / 5) * energyRange;
-      const y = padding.top + ((1 - (i / 5)) * chartHeight);
+    const gridValues = [energyMin, (energyMin + energyMax) / 2, energyMax];
+    gridValues.forEach(energy => {
+      const y = padding.top + ((1 - ((energy - energyMin) / energyRange)) * chartHeight);
       if (y >= padding.top && y <= padding.top + chartHeight) {
-        gridLines += `<line x1="${padding.left}" y1="${y}" x2="${padding.left + chartWidth}" y2="${y}" stroke="${gridColor}" stroke-width="1" stroke-dasharray="3,2" opacity="0.5" />`;
-        if (i % 2 === 0) {
-          gridLines += `<text x="${padding.left + chartWidth + 6}" y="${y + 3}" text-anchor="start" fill="${energyColor}" font-family="var(--font-mono)" font-size="10">${Math.round(energy * 100)}%</text>`;
-        }
+        gridLines += `<line x1="${padding.left}" y1="${y}" x2="${padding.left + chartWidth}" y2="${y}" stroke="${gridColor}" stroke-width="1" stroke-dasharray="4,2" opacity="0.5" />`;
+        gridLines += `<text x="${padding.left + chartWidth + 8}" y="${y + 4}" text-anchor="start" fill="${energyColor}" font-family="var(--font-mono)" font-size="10">${Math.round(energy * 100)}%</text>`;
       }
-    }
+    });
   }
 
-  // Legend
+  // Legend - simplified
   const legendX = padding.left;
-  const legendY = padding.top + chartHeight + 12;
+  const legendY = padding.top + chartHeight + 15;
   const legend = `
     <g transform="translate(${legendX}, ${legendY})">
-      <line x1="0" y1="0" x2="20" y2="0" stroke="${bpmColor}" stroke-width="2.5" stroke-linecap="round" />
-      <text x="25" y="4" fill="${textColor}" font-family="var(--font-mono)" font-size="11">BPM</text>
-      <line x1="80" y1="0" x2="100" y2="0" stroke="${energyColor}" stroke-width="2.5" stroke-dasharray="6,3" stroke-linecap="round" />
-      <text x="105" y="4" fill="${textColor}" font-family="var(--font-mono)" font-size="11">Énergie</text>
+      <circle cx="10" cy="0" r="7" fill="var(--paper)" stroke="${bpmColor}" stroke-width="3" />
+      <text x="25" y="4" fill="${textColor}" font-family="var(--font-body)" font-size="11">Courbe BPM (vert)</text>
+      <rect x="150" y="-5" width="10" height="10" fill="${energyColor}" opacity="0.5" rx="1" />
+      <text x="170" y="4" fill="${textColor}" font-family="var(--font-body)" font-size="11">Courbe Énergie (rouge)</text>
+      <rect x="300" y="-5" width="10" height="10" fill="${CAMELOT_COLORS['7A']}" rx="1" />
+      <text x="320" y="4" fill="${textColor}" font-family="var(--font-body)" font-size="11">Points = Camelot</text>
     </g>
   `;
 
   // X-axis label
-  const xLabel = `<text x="${width / 2}" y="${height - 8}" text-anchor="middle" fill="${textColor}" font-family="var(--font-mono)" font-size="10">Position</text>`;
+  const xLabel = `<text x="${width / 2}" y="${height - 10}" text-anchor="middle" fill="${textColor}" font-family="var(--font-mono)" font-size="10">Position des morceaux dans la playlist</text>`;
 
   // Build final SVG with Lookbook background
   const svg = `
