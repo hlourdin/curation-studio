@@ -24,8 +24,9 @@ function playlistFromRow(row) {
   const tracks = (row.playlist_items || [])
     .filter(item => !item.removed_from_source)
     .sort((a, b) => a.position - b.position)
-    .map(item => ({
+    .map((item, idx) => ({
       id: item.spotify_track_id || item.occurrence_key,
+      position: typeof item.position === 'number' ? item.position : idx,
       title: item.title,
       artist: item.artist,
       artists: item.artists || [],
@@ -133,6 +134,36 @@ export async function savePlaylistOrder(sortedPlaylists) {
   });
   if (error) throw error;
   return data;
+}
+
+export async function saveTracksOrder(playlist, orderedTracks) {
+  const client = requireClient();
+  if (!playlist?._dbId) throw new Error('PLAYLIST_NOT_PERSISTED');
+  const itemIds = (orderedTracks || []).map(track => track?._dbId);
+  if (itemIds.length === 0 || itemIds.some(id => !id)) {
+    throw new Error('TRACK_NOT_PERSISTED');
+  }
+  const { data, error } = await withWriteTimeout(
+    client.rpc('reorder_playlist_items', {
+      target_playlist_id: playlist._dbId,
+      ordered_item_ids: itemIds
+    }),
+    'TRACK_REORDER_TIMEOUT'
+  );
+  if (error) throw error;
+  const result = Array.isArray(data) ? data[0] : data;
+  if (result?.playlistRevision) {
+    playlist._revision = result.playlistRevision;
+  }
+  if (Array.isArray(result?.items)) {
+    const revById = new Map(result.items.map(item => [item.id, item.revision]));
+    for (const track of orderedTracks) {
+      if (track?._dbId && revById.has(track._dbId)) {
+        track._revision = revById.get(track._dbId);
+      }
+    }
+  }
+  return result;
 }
 
 export async function archivePlaylist(playlist) {

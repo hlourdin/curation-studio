@@ -864,6 +864,17 @@ button {
   margin-left: auto;
 }
 
+.sort-save-btn {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+
+.sort-save-btn:hover {
+  background: var(--signal);
+  color: var(--on-signal);
+  border-color: var(--signal);
+}
+
 /* Metadata Badges */
 .track-metadata-badges {
   display: flex;
@@ -919,24 +930,44 @@ button {
 }
 
 /* Drag and Drop Styles */
-.song-card {
+.track-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 0.15rem;
+  color: var(--ink-faint);
+  background: transparent;
+  border: 1px solid transparent;
   cursor: grab;
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
 }
 
-.song-card:active {
+.track-drag-handle:hover {
+  color: var(--ink);
+  border-color: var(--rule);
+}
+
+.track-drag-handle:active {
   cursor: grabbing;
 }
 
+.track-drag-handle svg {
+  width: 12px;
+  height: 12px;
+}
+
 .song-card.dragging {
-  opacity: 0.5;
-  transform: scale(1.02);
+  opacity: 0.55;
   z-index: 1000;
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s var(--ease), opacity 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  box-shadow: var(--lift);
+  transition: opacity 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
 
 .song-card.drag-over {
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--signal);
   background: var(--fill-1);
 }
 
@@ -945,7 +976,7 @@ button {
 }
 
 [data-theme="dark"] .song-card.drag-over {
-  border-top-color: var(--paper);
+  border-top-color: var(--signal);
 }
 
 /* --------------------------------------------------------------------------

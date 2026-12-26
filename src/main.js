@@ -10,13 +10,12 @@ import {
   enrichTracksWithAudioFeatures
 } from './utils/spotify.js';
 
-import { getCamelot, sortByCamelot, sortByBPM, sortByEnergy, sortByHarmonicMix } from './utils/camelot.js';
-import { 
+import { getCamelot } from './utils/camelot.js';
+import {
   camelot as sortByCamelotSorter,
   bpm as sortByBPMSorter,
   energy as sortByEnergySorter,
-  position as sortByPositionSorter,
-  harmonicMix as sortByHarmonicMixSorter
+  position as sortByPositionSorter
 } from './utils/sorters.js';
 
 import defaultConfig from './data/config.json';
@@ -37,6 +36,7 @@ import {
   savePlaylistOrder,
   saveTrackComment,
   saveTracksMetadata,
+  saveTracksOrder,
   setPlaylistAutoSync,
   syncSpotifyPlaylist
 } from './utils/studio-data.js';
@@ -870,6 +870,14 @@ function loadPlaylist(slug) {
 
   showEmptyState(false);
   playlistTracks = data.tracks || [];
+  playlistTracks.forEach((track, idx) => {
+    if (typeof track.position !== 'number' || !Number.isFinite(track.position)) {
+      track.position = idx;
+    }
+  });
+  currentSort = 'position';
+  sortAscending = true;
+  updateSortToolbarUI();
 
   // Mettre à jour l'en-tête
   playlistName.textContent = data.name;
@@ -1294,7 +1302,7 @@ function renderTracks(tracks) {
     card.dataset.trackId = track.id;
     card.dataset.index = index;
     card.style.animationDelay = `${index * 60}ms`;
-    card.draggable = true;
+    card.draggable = false;
     
     const isCurrent = currentPlayingTrack && currentPlayingTrack.id === track.id;
     if (isCurrent && isPlaying) {
@@ -1320,6 +1328,16 @@ function renderTracks(tracks) {
         </div>
         <div class="song-info">
           <div class="song-title-row">
+            <button type="button" class="track-drag-handle" title="Glisser pour réordonner" aria-label="Glisser pour réordonner">
+              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="3.5" r="1.25"></circle>
+                <circle cx="10.5" cy="3.5" r="1.25"></circle>
+                <circle cx="5.5" cy="8" r="1.25"></circle>
+                <circle cx="10.5" cy="8" r="1.25"></circle>
+                <circle cx="5.5" cy="12.5" r="1.25"></circle>
+                <circle cx="10.5" cy="12.5" r="1.25"></circle>
+              </svg>
+            </button>
             <h3 class="song-title" title="${track.title}">${track.title}</h3>
             ${getTrackYearHTML(track)}
             <a href="${track.url}" target="_blank" class="spotify-link-icon" title="Ouvrir sur Spotify">
@@ -1970,6 +1988,46 @@ function getTrackMetadataHTML(track) {
 let currentSort = 'position';
 let sortAscending = true;
 
+function isTrackOrderModifiedFromSaved(tracks) {
+  if (!Array.isArray(tracks) || tracks.length < 2) return false;
+  for (let i = 0; i < tracks.length; i += 1) {
+    const pos = typeof tracks[i]?.position === 'number' ? tracks[i].position : i;
+    if (i > 0) {
+      const prevPos = typeof tracks[i - 1]?.position === 'number' ? tracks[i - 1].position : i - 1;
+      if (pos < prevPos) return true;
+    }
+  }
+  return false;
+}
+
+function updateSortToolbarUI() {
+  const buttons = [
+    document.getElementById('sort-by-camelot'),
+    document.getElementById('sort-by-bpm'),
+    document.getElementById('sort-by-energy'),
+    document.getElementById('sort-by-position')
+  ];
+  buttons.forEach(btn => {
+    if (btn) {
+      btn.classList.toggle('active', btn.dataset.sort === currentSort);
+    }
+  });
+  const sortDirectionLabel = document.getElementById('sort-direction-label');
+  if (sortDirectionLabel) {
+    sortDirectionLabel.textContent = sortAscending ? '↑↓' : '↓↑';
+  }
+  const saveOrderBtn = document.getElementById('save-sort-order-btn');
+  if (saveOrderBtn) {
+    const playlist = activePlaylistSlug ? playlists[activePlaylistSlug] : null;
+    const orderChanged = Boolean(
+      playlist &&
+        (currentSort !== 'position' || !sortAscending) &&
+        isTrackOrderModifiedFromSaved(playlist.tracks)
+    );
+    saveOrderBtn.classList.toggle('hidden', !orderChanged);
+  }
+}
+
 // --- SORT TOOLBAR ---
 function setupSortToolbar() {
   const sortToolbar = document.getElementById('sort-toolbar');
@@ -1978,31 +2036,18 @@ function setupSortToolbar() {
   const sortByEnergyBtn = document.getElementById('sort-by-energy');
   const sortByPositionBtn = document.getElementById('sort-by-position');
   const sortDirectionBtn = document.getElementById('sort-direction');
-  const sortDirectionLabel = document.getElementById('sort-direction-label');
+  const saveOrderBtn = document.getElementById('save-sort-order-btn');
 
   if (!sortToolbar) return;
 
-  // Set initial active button
-  function updateActiveSortButton() {
-    const buttons = [sortByCamelotBtn, sortByBPMBtn, sortByEnergyBtn, sortByPositionBtn];
-    buttons.forEach(btn => {
-      if (btn) {
-        const isActive = btn.dataset.sort === currentSort;
-        btn.classList.toggle('active', isActive);
-      }
-    });
-    if (sortDirectionLabel) {
-      sortDirectionLabel.textContent = sortAscending ? '↑↓' : '↓↑';
-    }
-  }
-
-  // Apply sort to current playlist
+  // Apply non-destructive sort to current playlist (preserves saved track.position
+  // so clicking "Position" restores the original order until saved explicitly).
   function applySort() {
     if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
-    
+
     const playlist = playlists[activePlaylistSlug];
     let sortedTracks = [...playlist.tracks];
-    
+
     switch (currentSort) {
       case 'camelot':
         sortedTracks = sortByCamelotSorter(sortedTracks, sortAscending);
@@ -2018,21 +2063,55 @@ function setupSortToolbar() {
         sortedTracks = sortByPositionSorter(sortedTracks, sortAscending);
         break;
     }
-    
-    // Update the playlist tracks
+
     playlist.tracks = sortedTracks;
-    
-    // Re-render and save
+    playlistTracks = sortedTracks;
+
     renderTracks(sortedTracks);
-    updateTrackPositions(playlist);
-    savePlaylistsData();
+    updateSortToolbarUI();
+  }
+
+  async function saveSortedOrder() {
+    if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
+    const playlist = playlists[activePlaylistSlug];
+    const orderedTracks = playlist.tracks || [];
+    if (orderedTracks.length === 0) return;
+
+    const label = saveOrderBtn?.querySelector('span');
+    try {
+      if (saveOrderBtn) saveOrderBtn.disabled = true;
+      if (label) label.textContent = 'Enregistrement…';
+
+      if (isSupabaseConfigured) {
+        const updated = await saveTracksOrder(playlist, orderedTracks);
+        if (updated?.revision) playlist._revision = updated.revision;
+      }
+
+      updateTrackPositions(playlist);
+      playlistTracks = playlist.tracks;
+      savePlaylistsData();
+
+      currentSort = 'position';
+      sortAscending = true;
+      updateSortToolbarUI();
+    } catch (error) {
+      console.error('Sauvegarde de l’ordre des morceaux :', error);
+      showNotificationModal({
+        title: 'Enregistrement impossible',
+        message: `L’ordre des morceaux n’a pas pu être enregistré (${escapeHTML(error.message || 'TRACK_REORDER_FAILED')}).`,
+        showPreviewBtn: false
+      });
+    } finally {
+      if (saveOrderBtn) saveOrderBtn.disabled = false;
+      if (label) label.textContent = "Enregistrer l'ordre";
+    }
   }
 
   // Event listeners
   if (sortByCamelotBtn) {
     sortByCamelotBtn.onclick = () => {
       currentSort = 'camelot';
-      updateActiveSortButton();
+      updateSortToolbarUI();
       applySort();
     };
   }
@@ -2040,7 +2119,7 @@ function setupSortToolbar() {
   if (sortByBPMBtn) {
     sortByBPMBtn.onclick = () => {
       currentSort = 'bpm';
-      updateActiveSortButton();
+      updateSortToolbarUI();
       applySort();
     };
   }
@@ -2048,7 +2127,7 @@ function setupSortToolbar() {
   if (sortByEnergyBtn) {
     sortByEnergyBtn.onclick = () => {
       currentSort = 'energy';
-      updateActiveSortButton();
+      updateSortToolbarUI();
       applySort();
     };
   }
@@ -2056,7 +2135,8 @@ function setupSortToolbar() {
   if (sortByPositionBtn) {
     sortByPositionBtn.onclick = () => {
       currentSort = 'position';
-      updateActiveSortButton();
+      sortAscending = true;
+      updateSortToolbarUI();
       applySort();
     };
   }
@@ -2064,15 +2144,19 @@ function setupSortToolbar() {
   if (sortDirectionBtn) {
     sortDirectionBtn.onclick = () => {
       sortAscending = !sortAscending;
-      updateActiveSortButton();
+      updateSortToolbarUI();
       applySort();
     };
   }
 
-  updateActiveSortButton();
+  if (saveOrderBtn) {
+    saveOrderBtn.onclick = () => saveSortedOrder();
+  }
+
+  updateSortToolbarUI();
 }
 
-// Update track positions after sorting (to maintain order in data)
+// Update track positions after an explicit save or drag-and-drop reorder
 function updateTrackPositions(playlist) {
   if (!playlist || !playlist.tracks) return;
   playlist.tracks.forEach((track, index) => {
@@ -2084,72 +2168,128 @@ function updateTrackPositions(playlist) {
 let draggedTrackIndex = null;
 let draggedTrackId = null;
 
-// Setup drag and drop for a track card
+// Setup drag and drop for a track card (initiated strictly from its drag handle
+// so text selection inside comment editors and buttons is never hijacked).
 function setupTrackDragAndDrop(card, index) {
   const trackId = card.dataset.trackId;
-  
+  const handle = card.querySelector('.track-drag-handle');
+
+  if (handle) {
+    const enableDrag = () => {
+      card.draggable = true;
+    };
+    const disableDrag = () => {
+      if (!card.classList.contains('dragging')) {
+        card.draggable = false;
+      }
+    };
+    handle.addEventListener('pointerdown', enableDrag);
+    handle.addEventListener('mousedown', enableDrag);
+    handle.addEventListener('pointerup', disableDrag);
+    handle.addEventListener('mouseup', disableDrag);
+  }
+
   card.addEventListener('dragstart', (e) => {
+    if (!card.draggable || e.target.closest('textarea, input, a, button:not(.track-drag-handle), .comment-editor-wrapper')) {
+      e.preventDefault();
+      card.draggable = false;
+      return;
+    }
     draggedTrackIndex = index;
     draggedTrackId = trackId;
     e.dataTransfer.setData('text/plain', trackId);
     e.dataTransfer.effectAllowed = 'move';
     card.classList.add('dragging');
-    e.target.style.opacity = '0.5';
   });
 
-  card.addEventListener('dragend', (e) => {
+  card.addEventListener('dragend', () => {
     card.classList.remove('dragging');
-    e.target.style.opacity = '';
+    card.draggable = false;
+    tracksGrid.querySelectorAll('.song-card.drag-over').forEach(el => el.classList.remove('drag-over'));
     draggedTrackIndex = null;
     draggedTrackId = null;
   });
 
   card.addEventListener('dragover', (e) => {
+    if (draggedTrackIndex === null) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     card.classList.add('drag-over');
   });
 
   card.addEventListener('dragleave', (e) => {
+    if (e.relatedTarget && card.contains(e.relatedTarget)) return;
     card.classList.remove('drag-over');
   });
 
   card.addEventListener('drop', (e) => {
     e.preventDefault();
     card.classList.remove('drag-over');
-    
-    if (!draggedTrackId || draggedTrackId === trackId) return;
-    
-    const toIndex = index;
-    const toTrackId = trackId;
-    
-    // Reorder tracks in the playlist
-    reorderTracksByDrag(draggedTrackIndex, toIndex);
+
+    if (draggedTrackIndex === null || !draggedTrackId || draggedTrackIndex === index) return;
+
+    const fromIndex = draggedTrackIndex;
+    draggedTrackIndex = null;
+    draggedTrackId = null;
+    void reorderTracksByDrag(fromIndex, index);
   });
 }
 
-// Reorder tracks after drag and drop
-function reorderTracksByDrag(fromIndex, toIndex) {
+// Reorder tracks after drag and drop and persist to Supabase / localStorage
+async function reorderTracksByDrag(fromIndex, toIndex) {
   if (!activePlaylistSlug || !playlists[activePlaylistSlug]) return;
-  
+
   const playlist = playlists[activePlaylistSlug];
+  if (
+    !Array.isArray(playlist.tracks) ||
+    fromIndex === null ||
+    toIndex === null ||
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= playlist.tracks.length ||
+    toIndex >= playlist.tracks.length
+  ) {
+    return;
+  }
+
+  const previousTracks = [...playlist.tracks];
+  const previousPositions = previousTracks.map(track => track.position);
   const tracks = [...playlist.tracks];
-  
-  // Remove from old position
-  const [track] = tracks.splice(fromIndex, 1);
-  
-  // Insert at new position
-  tracks.splice(toIndex, 0, track);
-  
-  // Update the playlist
+
+  const [moved] = tracks.splice(fromIndex, 1);
+  tracks.splice(toIndex, 0, moved);
+
   playlist.tracks = tracks;
-  
-  // Update positions
+  playlistTracks = tracks;
   updateTrackPositions(playlist);
-  
-  // Re-render and save
+
+  currentSort = 'position';
+  sortAscending = true;
+  updateSortToolbarUI();
   renderTracks(playlist.tracks);
-  savePlaylistsData();
+
+  try {
+    if (isSupabaseConfigured) {
+      const updated = await saveTracksOrder(playlist, playlist.tracks);
+      if (updated?.revision) playlist._revision = updated.revision;
+    }
+    savePlaylistsData();
+  } catch (error) {
+    console.error('Persistance du réordonnancement des morceaux :', error);
+    previousTracks.forEach((track, idx) => {
+      track.position = previousPositions[idx];
+    });
+    playlist.tracks = previousTracks;
+    playlistTracks = previousTracks;
+    renderTracks(playlist.tracks);
+    updateSortToolbarUI();
+    showNotificationModal({
+      title: 'Réordonnancement impossible',
+      message: `Le nouvel ordre n’a pas pu être enregistré en base (${escapeHTML(error.message || 'TRACK_REORDER_FAILED')}). L’ordre précédent a été rétabli.`,
+      showPreviewBtn: false
+    });
+  }
 }
 
 // --- TOGGLE DE VUE (CARTES / LISTE) ---

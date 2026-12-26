@@ -1,9 +1,9 @@
 /**
  * Camelot Wheel utilities for harmonic mixing
- * Converts Spotify key/mode to Camelot notation (1A-12B)
+ * Converts Spotify/ReccoBeats pitch class (0-11) and mode (0=minor, 1=major)
+ * to Camelot notation (1A-12B).
  */
 
-// Mapping from Spotify's key (0-11) and mode (0=minor, 1=major) to Camelot code
 const SPOTIFY_TO_CAMELOT = {
   '0_0': '5A',  // C minor -> 5A
   '0_1': '8B',  // C major -> 8B
@@ -31,8 +31,7 @@ const SPOTIFY_TO_CAMELOT = {
   '11_1': '1B'  // B major -> 1B
 };
 
-// Compatible keys for each Camelot code (for harmonic mixing)
-// Keys that are adjacent or relative on the Camelot wheel
+// Compatible keys for each Camelot code (adjacent or relative on the wheel)
 const CAMELOT_COMPATIBLE = {
   '1A': ['12A', '2A', '1B'],
   '1B': ['12B', '2B', '1A'],
@@ -61,103 +60,67 @@ const CAMELOT_COMPATIBLE = {
 };
 
 /**
- * Convert Spotify key and mode to Camelot code
- * @param {number} key - Spotify key (0-11)
- * @param {number} mode - Spotify mode (0=minor, 1=major)
- * @returns {string|null} Camelot code (e.g., "7A") or null if invalid
+ * Parse and validate a Camelot code (1A..12B).
+ * @param {string|null|undefined} camelotCode
+ * @returns {{ number: number, letter: 'A'|'B', code: string }|null}
+ */
+export function parseCamelot(camelotCode) {
+  if (typeof camelotCode !== 'string') return null;
+  const match = camelotCode.trim().match(/^(\d{1,2})([AB])$/i);
+  if (!match) return null;
+  const number = Number(match[1]);
+  if (!Number.isInteger(number) || number < 1 || number > 12) return null;
+  const letter = match[2].toUpperCase();
+  return { number, letter, code: `${number}${letter}` };
+}
+
+/**
+ * Convert pitch class (0-11) and mode (0=minor, 1=major) to Camelot code.
+ * @param {number} key
+ * @param {number} mode
+ * @returns {string|null}
  */
 export function getCamelot(key, mode) {
   if (key === null || key === undefined || mode === null || mode === undefined) {
     return null;
   }
-  const camelot = SPOTIFY_TO_CAMELOT[`${key}_${mode}`];
-  return camelot || null;
+  return SPOTIFY_TO_CAMELOT[`${key}_${mode}`] || null;
 }
 
 /**
- * Get compatible Camelot keys for harmonic mixing
- * @param {string} camelotCode - Camelot code (e.g., "7A")
- * @returns {string[]} Array of compatible Camelot codes
+ * Get compatible Camelot keys for harmonic mixing.
+ * @param {string} camelotCode
+ * @returns {string[]}
  */
 export function getCompatibleKeys(camelotCode) {
-  return CAMELOT_COMPATIBLE[camelotCode] || [];
+  const parsed = parseCamelot(camelotCode);
+  if (!parsed) return [];
+  return CAMELOT_COMPATIBLE[parsed.code] || [];
 }
 
 /**
- * Check if two Camelot codes are compatible for harmonic mixing
- * @param {string} code1 - First Camelot code
- * @param {string} code2 - Second Camelot code
- * @returns {boolean} True if compatible
+ * Check if two Camelot codes are harmonically compatible (same, adjacent, or relative).
+ * @param {string} code1
+ * @param {string} code2
+ * @returns {boolean}
  */
 export function areCompatible(code1, code2) {
-  if (!code1 || !code2) return false;
-  const compatible = getCompatibleKeys(code1);
-  return compatible.includes(code2);
+  const p1 = parseCamelot(code1);
+  const p2 = parseCamelot(code2);
+  if (!p1 || !p2) return false;
+  if (p1.code === p2.code) return true;
+  return getCompatibleKeys(p1.code).includes(p2.code);
 }
 
 /**
- * Get the relative major/minor Camelot code
- * @param {string} camelotCode - Camelot code (e.g., "7A")
- * @returns {string|null} Relative major/minor code or null
+ * Get the relative major/minor Camelot code (handles both 1A-9B and 10A-12B).
+ * @param {string} camelotCode
+ * @returns {string|null}
  */
 export function getRelativeKey(camelotCode) {
-  if (!camelotCode || camelotCode.length !== 2) return null;
-  const number = camelotCode.slice(0, -1);
-  const letter = camelotCode.slice(-1);
-  return letter === 'A' ? `${number}B` : `${number}A`;
+  const parsed = parseCamelot(camelotCode);
+  if (!parsed) return null;
+  return `${parsed.number}${parsed.letter === 'A' ? 'B' : 'A'}`;
 }
 
-/**
- * Sort tracks by Camelot code for harmonic mixing
- * @param {Array} tracks - Array of track objects with camelot property
- * @returns {Array} Sorted tracks
- */
-export function sortByCamelot(tracks) {
-  return [...tracks].sort((a, b) => {
-    const camelotA = a.camelot || '13A'; // 13A sorts last (no data)
-    const camelotB = b.camelot || '13A';
-    return camelotA.localeCompare(camelotB);
-  });
-}
-
-/**
- * Sort tracks by BPM
- * @param {Array} tracks - Array of track objects with bpm property
- * @param {boolean} ascending - Sort order (default: true)
- * @returns {Array} Sorted tracks
- */
-export function sortByBPM(tracks, ascending = true) {
-  return [...tracks].sort((a, b) => {
-    const bpmA = a.bpm || 0;
-    const bpmB = b.bpm || 0;
-    return (bpmA - bpmB) * (ascending ? 1 : -1);
-  });
-}
-
-/**
- * Sort tracks by energy
- * @param {Array} tracks - Array of track objects with energy property
- * @param {boolean} ascending - Sort order (default: false - highest first)
- * @returns {Array} Sorted tracks
- */
-export function sortByEnergy(tracks, ascending = false) {
-  return [...tracks].sort((a, b) => {
-    const energyA = a.energy || 0;
-    const energyB = b.energy || 0;
-    return (energyA - energyB) * (ascending ? 1 : -1);
-  });
-}
-
-/**
- * Sort tracks for optimal harmonic mixing (Camelot + compatible keys)
- * This tries to find a path through compatible keys
- * @param {Array} tracks - Array of track objects with camelot property
- * @returns {Array} Sorted tracks
- */
-export function sortByHarmonicMix(tracks) {
-  // Simple version: sort by Camelot, but could be enhanced with graph algorithm
-  return sortByCamelot(tracks);
-}
-
-// Export the mapping tables for reference
 export { SPOTIFY_TO_CAMELOT, CAMELOT_COMPATIBLE };
