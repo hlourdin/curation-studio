@@ -9,6 +9,7 @@ dist-ssr/
 # Environnement (Contient les secrets API Spotify)
 .env
 .env.production
+supabase/.temp/
 
 # Exports privés et sauvegardes éditoriales
 backup-v2-*.json
