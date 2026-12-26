@@ -2080,17 +2080,22 @@ function createSmartSortModal() {
           en utilisant BPM, Camelot Wheel et Énergie.
         </p>
 
-        <div class="smart-sort-options">
-          ${options.map((opt, idx) => `
-            <label class="smart-sort-option" data-first="${idx === 0}">
-              <input type="radio" name="smart-sort-strategy" value="${opt.id}" 
-                     ${idx === 0 ? 'checked' : ''} 
-                     onchange="smartSortStrategy = '${opt.id}'; updateSmartSortPreview()">
-              <span class="option-icon">${opt.icon}</span>
-              <span class="option-label"><strong>${opt.name}</strong></span>
-              <span class="option-desc">${opt.description}</span>
-            </label>
-          `).join('')}
+        <div class="smart-sort-header-row">
+          <div class="smart-sort-options">
+            ${options.map((opt, idx) => `
+              <label class="smart-sort-option" data-first="${idx === 0}">
+                <input type="radio" name="smart-sort-strategy" value="${opt.id}" 
+                       ${idx === 0 ? 'checked' : ''} 
+                       onchange="smartSortStrategy = '${opt.id}'; updateSmartSortPreview()">
+                <span class="option-icon">${opt.icon}</span>
+                <span class="option-label"><strong>${opt.name}</strong></span>
+                <span class="option-desc">${opt.description}</span>
+              </label>
+            `).join('')}
+          </div>
+          <button class="btn btn-surprise" id="surprise-me-btn" onclick="surpriseMe()" title="Choisir une stratégie au hasard">
+            🎲 Surprise Me
+          </button>
         </div>
 
         <div id="smart-sort-preview">
@@ -2120,6 +2125,10 @@ function createSmartSortModal() {
 
   window.applySmartSortFromModal = () => {
     applySmartSortFromModal();
+  };
+
+  window.surpriseMe = () => {
+    surpriseMe();
   };
 }
 
@@ -2167,6 +2176,49 @@ function applySmartSortFromModal() {
     message: `Playlist réorganisée avec la stratégie "${getSmartSortOptions().find(o => o.id === smartSortStrategy)?.name || smartSortStrategy}"`,
     showPreviewBtn: false
   });
+}
+
+/**
+ * Surprise Me - Choose a random Smart Sort strategy with animation
+ */
+function surpriseMe() {
+  const options = getSmartSortOptions();
+  const randomOption = options[Math.floor(Math.random() * options.length)];
+  
+  // Animate the selection
+  const radioButtons = document.querySelectorAll('input[name="smart-sort-strategy"]');
+  let step = 0;
+  const totalSteps = 8; // Number of animations before landing
+  
+  const animate = () => {
+    const randomIdx = Math.floor(Math.random() * radioButtons.length);
+    radioButtons.forEach((rb, idx) => {
+      rb.checked = idx === randomIdx;
+    });
+    
+    if (step < totalSteps) {
+      step++;
+      setTimeout(animate, 50 + step * 20); // Accelerate
+    } else {
+      // Land on the chosen option
+      smartSortStrategy = randomOption.id;
+      radioButtons.forEach(rb => {
+        rb.checked = rb.value === randomOption.id;
+      });
+      updateSmartSortPreview();
+      
+      // Show which one was chosen
+      const btn = document.getElementById('surprise-me-btn');
+      if (btn) {
+        btn.innerHTML = `${randomOption.icon} ${randomOption.name}`;
+        setTimeout(() => {
+          btn.innerHTML = '🎲 Surprise Me';
+        }, 2000);
+      }
+    }
+  };
+  
+  animate();
 }
 
 /**

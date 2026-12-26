@@ -2141,6 +2141,46 @@ button {
   display: grid;
   gap: 0.25rem;
   margin-bottom: 1.5rem;
+  flex: 1;
+}
+
+/* Surprise Me button */
+.smart-sort-header-row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+}
+
+.btn-surprise {
+  background: var(--paper-raised);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: 0;
+  padding: 0.75rem 1.25rem;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s var(--ease);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 140px;
+  justify-content: center;
+}
+
+.btn-surprise:hover {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--signal);
+  transform: translateY(-2px);
+  box-shadow: var(--lift);
+}
+
+.btn-surprise:active {
+  transform: translateY(0);
 }
 
 .smart-sort-option {
