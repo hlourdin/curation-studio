@@ -2081,42 +2081,52 @@ function createSmartSortModal() {
 
   smartSortModal.innerHTML = `
     <div class="modal-card smart-sort-modal-card" role="dialog" aria-modal="true" aria-labelledby="smart-sort-title">
-      <div class="modal-inner">
-        <div class="modal-header">
-          <h3 class="modal-title" id="smart-sort-title">Smart Sort</h3>
-          <button type="button" id="close-smart-sort-modal" class="close-modal-btn" title="Fermer" aria-label="Fermer">&times;</button>
-        </div>
-
-        <p class="smart-sort-description">
-          Choisissez une stratégie pour réorganiser votre playlist selon la roue de Camelot, le BPM et l’énergie.
-        </p>
-
-        <div class="smart-sort-header-row">
-          <div class="smart-sort-options">
-            ${options.map((opt, idx) => `
-              <label class="smart-sort-option">
-                <input type="radio" name="smart-sort-strategy" value="${escapeHTML(opt.id)}" ${idx === 0 ? 'checked' : ''}>
-                <span class="option-icon" aria-hidden="true">${opt.icon}</span>
-                <span class="option-label">
-                  <strong>${escapeHTML(opt.name)}</strong>
-                  <span class="option-desc">${escapeHTML(opt.description)}</span>
-                </span>
-              </label>
-            `).join('')}
+      <div class="modal-inner smart-sort-inner">
+        <div class="smart-sort-topbar">
+          <div class="smart-sort-heading">
+            <span class="smart-sort-eyebrow">Smart Sort · Curation</span>
+            <div class="smart-sort-title-line">
+              <h3 class="modal-title" id="smart-sort-title">Réorganiser la sélection</h3>
+              <span class="smart-sort-meta" id="smart-sort-playlist-meta"></span>
+            </div>
           </div>
-          <button type="button" class="btn-surprise" id="surprise-me-btn" title="Choisir une stratégie au hasard">
-            🎲 Surprise Me
-          </button>
+          <div class="smart-sort-topbar-actions">
+            <button type="button" class="btn-surprise" id="surprise-me-btn" title="Choisir une stratégie au hasard">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 3 21 3 21 8"></polyline>
+                <line x1="4" y1="20" x2="21" y2="3"></line>
+                <polyline points="21 16 21 21 16 21"></polyline>
+                <line x1="15" y1="15" x2="21" y2="21"></line>
+                <line x1="4" y1="4" x2="9" y2="9"></line>
+              </svg>
+              <span class="btn-surprise-label">Surprise</span>
+            </button>
+            <button type="button" id="close-smart-sort-modal" class="close-modal-btn" title="Fermer" aria-label="Fermer">&times;</button>
+          </div>
         </div>
 
-        <div id="smart-sort-preview">
+        <div class="smart-sort-options" role="radiogroup" aria-label="Stratégie de tri">
+          ${options.map((opt, idx) => `
+            <label class="smart-sort-option">
+              <input type="radio" name="smart-sort-strategy" value="${escapeHTML(opt.id)}" ${idx === 0 ? 'checked' : ''}>
+              <span class="option-code">${escapeHTML(opt.code || String(idx + 1).padStart(2, '0'))}</span>
+              <strong class="option-name">${escapeHTML(opt.name)}</strong>
+              <span class="option-desc">${escapeHTML(opt.description)}</span>
+            </label>
+          `).join('')}
+        </div>
+
+        <div id="smart-sort-preview" class="smart-sort-preview">
           <p class="preview-title">Sélectionnez une stratégie pour voir la prévisualisation</p>
         </div>
 
         <div class="modal-actions smart-sort-footer">
-          <button type="button" id="cancel-smart-sort-btn" class="nav-action-pill">Annuler</button>
-          <button type="button" id="preview-apply-smart-sort-btn" class="nav-action-pill">Appliquer (aperçu)</button>
-          <button type="button" id="save-apply-smart-sort-btn" class="nav-action-pill highlight">Appliquer &amp; enregistrer</button>
+          <span class="smart-sort-footer-note">L’ordre d’origine reste récupérable tant qu’il n’est pas enregistré.</span>
+          <div class="smart-sort-footer-btns">
+            <button type="button" id="cancel-smart-sort-btn" class="nav-action-pill">Annuler</button>
+            <button type="button" id="preview-apply-smart-sort-btn" class="nav-action-pill">Aperçu</button>
+            <button type="button" id="save-apply-smart-sort-btn" class="nav-action-pill highlight">Appliquer &amp; enregistrer</button>
+          </div>
         </div>
       </div>
     </div>
@@ -2168,7 +2178,18 @@ function updateSmartSortPreview() {
   const originalTracks = [...playlist.tracks];
   const sortedTracks = applySmartSort(originalTracks, smartSortStrategy);
 
-  previewContainer.innerHTML = createComparisonVisualization(originalTracks, sortedTracks, 420, 200);
+  const metaEl = document.getElementById('smart-sort-playlist-meta');
+  if (metaEl) {
+    const analyzed = originalTracks.filter(
+      t =>
+        (typeof t.bpm === 'number' && t.bpm > 0) ||
+        (typeof t.energy === 'number' && t.energy >= 0) ||
+        Boolean(parseCamelot(t.camelot))
+    ).length;
+    metaEl.textContent = `${playlist.name} · ${originalTracks.length} titres (${analyzed} analysés)`;
+  }
+
+  previewContainer.innerHTML = createComparisonVisualization(originalTracks, sortedTracks);
 }
 
 /**
@@ -2264,10 +2285,11 @@ function surpriseMe() {
     isSurpriseAnimating = false;
 
     if (btn) {
+      const labelEl = btn.querySelector('.btn-surprise-label');
       btn.disabled = false;
-      btn.textContent = `${randomOption.icon} ${randomOption.name}`;
+      if (labelEl) labelEl.textContent = randomOption.name;
       window.setTimeout(() => {
-        if (btn && !isSurpriseAnimating) btn.textContent = '🎲 Surprise Me';
+        if (labelEl && !isSurpriseAnimating) labelEl.textContent = 'Surprise';
       }, 2000);
     }
   };
@@ -2441,7 +2463,12 @@ function setupSortToolbar() {
     smartSortBtn.type = 'button';
     smartSortBtn.id = 'smart-sort-btn';
     smartSortBtn.className = 'sort-btn';
-    smartSortBtn.innerHTML = '<span>🎯 Smart Sort</span>';
+    smartSortBtn.innerHTML = `
+      <svg class="sort-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 17l6-6 4 4 8-8"></path>
+        <polyline points="17 7 21 7 21 11"></polyline>
+      </svg>
+      <span>Smart Sort</span>`;
     smartSortBtn.title = 'Réorganiser automatiquement avec BPM, Camelot et Énergie';
     smartSortBtn.onclick = () => toggleSmartSortModal();
     sortToolbar.appendChild(smartSortBtn);
@@ -2453,7 +2480,15 @@ function setupSortToolbar() {
     surpriseBtn.type = 'button';
     surpriseBtn.id = 'surprise-me-toolbar-btn';
     surpriseBtn.className = 'sort-btn surprise-btn';
-    surpriseBtn.innerHTML = '<span>🎲 Surprise</span>';
+    surpriseBtn.innerHTML = `
+      <svg class="sort-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="16 3 21 3 21 8"></polyline>
+        <line x1="4" y1="20" x2="21" y2="3"></line>
+        <polyline points="21 16 21 21 16 21"></polyline>
+        <line x1="15" y1="15" x2="21" y2="21"></line>
+        <line x1="4" y1="4" x2="9" y2="9"></line>
+      </svg>
+      <span>Surprise</span>`;
     surpriseBtn.title = 'Choisir une stratégie au hasard et prévisualiser';
     surpriseBtn.onclick = () => surpriseMeAndOpen();
     sortToolbar.appendChild(surpriseBtn);
@@ -2470,12 +2505,12 @@ function surpriseMeAndOpen() {
   const randomOption = options[Math.floor(Math.random() * options.length)];
   showSmartSortModal(randomOption.id);
 
-  const modalSurpriseBtn = document.getElementById('surprise-me-btn');
-  if (modalSurpriseBtn) {
-    modalSurpriseBtn.textContent = `${randomOption.icon} ${randomOption.name}`;
+  const labelEl = document.querySelector('#surprise-me-btn .btn-surprise-label');
+  if (labelEl) {
+    labelEl.textContent = randomOption.name;
     window.setTimeout(() => {
-      if (modalSurpriseBtn && !isSurpriseAnimating) {
-        modalSurpriseBtn.textContent = '🎲 Surprise Me';
+      if (labelEl && !isSurpriseAnimating) {
+        labelEl.textContent = 'Surprise';
       }
     }, 2000);
   }

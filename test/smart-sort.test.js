@@ -11,6 +11,7 @@ import {
 } from '../src/utils/smart-sort.js';
 import {
   CAMELOT_WHEEL_COLORS,
+  computeFlowMetrics,
   createComparisonVisualization,
   createCurveVisualization
 } from '../src/utils/visualization.js';
@@ -289,12 +290,18 @@ test('generateVisualizationData and createCurveVisualization handle single track
   assert.match(svg, new RegExp(CAMELOT_WHEEL_COLORS[8]));
 });
 
-test('createComparisonVisualization renders distinct BPM/Energy colors and clean HTML legend', () => {
-  const html = createComparisonVisualization(testTracks, smartSortHybrid(testTracks), 420, 200);
-  assert.match(html, /class="comparison-container"/);
-  assert.match(html, /class="preview-legend"/);
+test('createComparisonVisualization renders metrics, Camelot ribbon, BPM curve, and Energy bars', () => {
+  const sorted = smartSortHybrid(testTracks);
+  const metrics = computeFlowMetrics(sorted);
+  assert.equal(typeof metrics.harmonicRate, 'number');
+  assert.equal(typeof metrics.avgBpmJump, 'number');
+  assert.equal(typeof metrics.avgEnergyJump, 'number');
+
+  const html = createComparisonVisualization(testTracks, sorted);
+  assert.match(html, /class="smart-metrics-bar"/);
+  assert.match(html, /class="camelot-ribbon"/);
+  assert.match(html, /class="energy-bar is-/);
+  assert.match(html, /stroke="var\(--ink\)"/);
   assert.equal(html.includes('NaN'), false);
   assert.equal(html.includes('Courbe BPM (vert)'), false);
-  assert.match(html, /stroke="var\(--ink\)"/);
-  assert.match(html, /stroke="var\(--signal\)"/);
 });

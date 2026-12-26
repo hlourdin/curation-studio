@@ -345,10 +345,10 @@ export function applySmartSort(tracks, strategy = 'hybrid') {
  */
 export function getSmartSortOptions() {
   return [
-    { id: 'hybrid', name: 'Hybride (Recommandé)', description: 'Équilibre Camelot + BPM + Énergie', icon: '🎯' },
-    { id: 'harmonic', name: 'Mix Harmonique', description: 'Compatibilité Camelot prioritaire', icon: '🎵' },
-    { id: 'energy-asc', name: 'Montée d\'Énergie', description: 'Énergie croissante, BPM cohérent', icon: '⚡' },
-    { id: 'energy-desc', name: 'Descente d\'Énergie', description: 'Énergie décroissante, BPM cohérent', icon: '⚡' },
-    { id: 'bpm-pyramid', name: 'Pyramide BPM', description: 'Montée au pic puis descente en BPM', icon: '🔺' }
+    { id: 'hybrid', code: '01', name: 'Hybride', description: 'Équilibre Camelot, BPM et énergie', icon: '01' },
+    { id: 'harmonic', code: '02', name: 'Harmonique', description: 'Priorité aux clés Camelot compatibles', icon: '02' },
+    { id: 'energy-asc', code: '03', name: 'Montée', description: 'Énergie croissante, tempo cohérent', icon: '03' },
+    { id: 'energy-desc', code: '04', name: 'Descente', description: 'Retombée progressive d’énergie', icon: '04' },
+    { id: 'bpm-pyramid', code: '05', name: 'Pyramide BPM', description: 'Montée au pic puis redescente', icon: '05' }
   ];
 }
