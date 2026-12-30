@@ -15,6 +15,11 @@ supabase/.temp/
 backup-v2-*.json
 browser-export*.json
 
+# Exports vidéo locaux (conservés sur disque mais non versionnés)
+*.mp4
+*.mov
+exports/**/*.mp4
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
